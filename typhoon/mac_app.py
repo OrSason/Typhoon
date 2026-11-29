@@ -1,0 +1,289 @@
+"""Typhoon for macOS: Quartz event tap, global hotkey, and menu-bar icon.
+
+Needs Accessibility permission (System Settings > Privacy & Security >
+Accessibility) for the app or interpreter that runs it.
+"""
+
+from __future__ import annotations
+
+import fcntl
+import logging
+import subprocess
+import sys
+import threading
+
+import AppKit
+import pystray
+from PyObjCTools import AppHelper
+
+from . import __version__, autostart, config, icon, layout, mac_lang
+from .mac_input import (
+    FLAGS_CHANGED,
+    KEY_DOWN,
+    MOUSE_DOWN,
+    KeyTap,
+    Typer,
+    accessibility_trusted,
+    wait_modifiers_released,
+)
+from .mac_keys import KEYCODE_NAMES, display_hotkey, format_hotkey, mods_from_flags, parse_hotkey
+from .tracker import TypedBuffer
+
+log = logging.getLogger("typhoon")
+
+_ACCESSIBILITY_URL = (
+    "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+)
+_TEXT_BLOCKING_MODS = frozenset({"ctrl", "alt", "cmd"})
+
+
+class TyphoonMacApp:
+    def __init__(self) -> None:
+        self.cfg = config.load()
+        self.buffer = TypedBuffer()
+        self.enabled = bool(self.cfg["enabled"])
+        self._replacing = threading.Lock()
+        self._typer = Typer()
+        self._tap = KeyTap(self._on_event)
+        self.icon: pystray.Icon | None = None
+        self._hk_mods, self._hk_key = self._parse_cfg_hotkey()
+        self._armed = False
+        self._capturing = False
+        self._cap_mods: frozenset[str] = frozenset()
+        self._front_pid: int | None = None
+
+    def _parse_cfg_hotkey(self) -> tuple[frozenset[str], str | None]:
+        try:
+            return parse_hotkey(self.cfg["hotkey"])
+        except ValueError:
+            log.warning("invalid hotkey %r, using default", self.cfg["hotkey"])
+            self.cfg["hotkey"] = config.DEFAULTS["hotkey"]
+            return parse_hotkey(self.cfg["hotkey"])
+
+    # ----- keyboard handling (main thread) -----------------------------------
+
+    def _on_event(self, etype: int, keycode: int, flags: int, char: str) -> bool:
+        if etype in MOUSE_DOWN:
+            self.buffer.reset()
+            self._armed = False
+            return False
+        mods = mods_from_flags(flags)
+        if etype == FLAGS_CHANGED:
+            self._on_flags(mods)
+            return False
+        if etype != KEY_DOWN:
+            return False
+        name = KEYCODE_NAMES.get(keycode)
+        if self._capturing:
+            self._finish_capture(mods, name)
+            return True
+        self._armed = False
+        if self._hk_key is not None and name == self._hk_key and mods == self._hk_mods:
+            self._trigger()
+            return True
+        self._reset_if_app_changed()
+        if mods & _TEXT_BLOCKING_MODS:
+            self.buffer.reset()
+            return False
+        single = char if len(char) == 1 else None
+        self.buffer.feed_key(name or (single or ""), single)
+        return False
+
+    def _reset_if_app_changed(self) -> None:
+        app = AppKit.NSWorkspace.sharedWorkspace().frontmostApplication()
+        pid = app.processIdentifier() if app is not None else None
+        if pid != self._front_pid:
+            self._front_pid = pid
+            self.buffer.reset()
+
+    def _on_flags(self, mods: frozenset[str]) -> None:
+        if self._capturing:
+            if mods:
+                self._cap_mods = self._cap_mods | mods
+            elif self._cap_mods:
+                self._finish_capture(self._cap_mods, None)
+            return
+        if self._hk_key is not None:
+            return
+        if mods == self._hk_mods:
+            self._armed = True
+        elif not mods and self._armed:
+            self._armed = False
+            self._trigger()
+        elif not mods <= self._hk_mods:
+            self._armed = False
+
+    def _trigger(self) -> None:
+        threading.Thread(target=self._replace_last_segment, daemon=True).start()
+
+    # ----- replacement (worker thread) ---------------------------------------
+
+    def _replace_last_segment(self) -> None:
+        if not self.enabled:
+            return
+        if not self._replacing.acquire(blocking=False):
+            return
+        try:
+            original = self.buffer.text
+            if not original.strip():
+                return
+            direction = layout.detect_direction(original)
+            fixed = layout.convert(original, direction)
+            if fixed == original:
+                return
+            wait_modifiers_released()
+            delay = float(self.cfg["send_delay"])
+            self._typer.backspace(len(original), delay)
+            self._typer.write(fixed, delay)
+            self.buffer.set(fixed)
+            log.info("fixed %d chars (%s)", len(original), direction)
+            if self.cfg.get("switch_language", True):
+                AppHelper.callAfter(self._switch_lang, "en" if direction == "he2en" else "he")
+        except Exception:
+            log.exception("replacement failed")
+        finally:
+            self._replacing.release()
+
+    def _switch_lang(self, lang: str) -> None:
+        ok = mac_lang.switch(lang)
+        log.info("input source -> %s: %s (now %s)", lang, ok, mac_lang.current_id())
+
+    # ----- hotkey capture ----------------------------------------------------
+
+    def _change_hotkey(self, *_args) -> None:
+        self._cap_mods = frozenset()
+        self._capturing = True
+        self._notify("Press the new shortcut now (Esc cancels)")
+
+    def _finish_capture(self, mods: frozenset[str], key: str | None) -> None:
+        self._capturing = False
+        self._cap_mods = frozenset()
+        if key == "esc" and not mods:
+            return
+        if key is not None and not mods:
+            self._notify("A shortcut needs at least one modifier (⌃ ⌥ ⇧ ⌘)")
+            return
+        self.cfg["hotkey"] = format_hotkey(mods, key)
+        self._hk_mods, self._hk_key = mods, key
+        config.save(self.cfg)
+        self._notify(f"Hotkey set to {display_hotkey(self.cfg['hotkey'])}")
+        self._update_menu()
+
+    # ----- permissions -------------------------------------------------------
+
+    def _start_tap(self) -> None:
+        if self._tap.start():
+            log.info("event tap running, hotkey %s", self.cfg["hotkey"])
+            self._update_menu()
+            return
+        self._update_menu()
+        AppHelper.callLater(3.0, self._start_tap)
+
+    def _open_accessibility(self, *_args) -> None:
+        accessibility_trusted(prompt=True)
+        subprocess.run(["open", _ACCESSIBILITY_URL], check=False)
+
+    # ----- tray icon (main thread) -------------------------------------------
+
+    def _notify(self, message: str) -> None:
+        if self.icon is None:
+            return
+        try:
+            self.icon.notify(message, "Typhoon")
+        except Exception:
+            log.debug("notify failed", exc_info=True)
+
+    def _update_menu(self) -> None:
+        if self.icon is not None:
+            self.icon.update_menu()
+
+    def _refresh_icon(self) -> None:
+        if self.icon is not None:
+            self.icon.icon = icon.make_image(self.enabled)
+            self.icon.title = self._title()
+
+    def _title(self) -> str:
+        return f"Typhoon v{__version__} — {'on' if self.enabled else 'off'}"
+
+    def _toggle(self, *_args) -> None:
+        self.enabled = not self.enabled
+        self.cfg["enabled"] = self.enabled
+        config.save(self.cfg)
+        self._refresh_icon()
+        self._update_menu()
+
+    def _toggle_autostart(self, *_args) -> None:
+        autostart.toggle()
+        self._update_menu()
+
+    def _quit(self, *_args) -> None:
+        self._tap.stop()
+        if self.icon is not None:
+            self.icon.stop()
+
+    def _menu(self) -> pystray.Menu:
+        return pystray.Menu(
+            pystray.MenuItem(f"Typhoon v{__version__}", None, enabled=False),
+            pystray.MenuItem(
+                "⚠ Grant Accessibility access…",
+                self._open_accessibility,
+                visible=lambda _item: not self._tap.running,
+            ),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("Enabled", self._toggle, checked=lambda _item: self.enabled),
+            pystray.MenuItem(
+                "Start at login",
+                self._toggle_autostart,
+                checked=lambda _item: autostart.is_enabled(),
+            ),
+            pystray.MenuItem(
+                lambda _item: f"Change hotkey  ({display_hotkey(self.cfg['hotkey'])})",
+                self._change_hotkey,
+            ),
+            pystray.Menu.SEPARATOR,
+            pystray.MenuItem("Quit Typhoon", self._quit),
+        )
+
+    # ----- lifecycle ---------------------------------------------------------
+
+    def run(self) -> None:
+        AppKit.NSApplication.sharedApplication().setActivationPolicy_(
+            AppKit.NSApplicationActivationPolicyAccessory
+        )
+        self.icon = pystray.Icon("typhoon", icon.make_image(self.enabled), self._title(), self._menu())
+        if not accessibility_trusted(prompt=True):
+            log.warning("Accessibility not granted yet; waiting for it")
+        AppHelper.callAfter(self._start_tap)
+        self.icon.run()
+
+
+def _single_instance():
+    config.DATA_DIR.mkdir(parents=True, exist_ok=True)
+    fh = open(config.DATA_DIR / "typhoon.lock", "w")
+    try:
+        fcntl.flock(fh, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return None
+    return fh
+
+
+def _setup_logging() -> None:
+    handlers: list[logging.Handler] = [logging.StreamHandler(sys.stderr)]
+    if getattr(sys, "frozen", False):
+        autostart.MAC_LOG.parent.mkdir(parents=True, exist_ok=True)
+        handlers = [logging.FileHandler(autostart.MAC_LOG, encoding="utf-8")]
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        handlers=handlers,
+    )
+
+
+def main() -> None:
+    _setup_logging()
+    lock = _single_instance()
+    if lock is None:
+        log.info("Typhoon is already running; exiting")
+        return
+    log.info("Typhoon %s starting (%s)", __version__, sys.executable)
+    TyphoonMacApp().run()

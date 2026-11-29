@@ -1,11 +1,14 @@
 # Typhoon ⌨️🌀
 
-A tiny **Windows background app** that fixes text you typed in the **wrong keyboard
-layout**. You meant to write English but Windows was set to Hebrew, so `hello`
-came out as `יקךךם`. Press a hotkey and Typhoon rewrites the last thing you typed
-into the correct layout — in place, in whatever app you're using.
+A tiny **Windows and macOS background app** that fixes text you typed in the **wrong
+keyboard layout**. You meant to write English but the keyboard was set to Hebrew,
+so `hello` came out as `יקךךם`. Press a hotkey and Typhoon rewrites the last thing
+you typed into the correct layout — in place, in whatever app you're using.
 
 It works both ways (Hebrew ⇄ English) and auto-detects the direction.
+
+> **On a Mac?** Jump to [macOS](#macos). The rest of this page up to there is
+> the Windows setup.
 
 ## How it works
 
@@ -107,6 +110,73 @@ at the current exe (or `pythonw main.py` when running from source). Toggle it of
 the same way. The path is refreshed every time you enable it, so it survives
 moving the project or rebuilding the exe.
 
+## macOS
+
+Typhoon runs as a **menu-bar app** (cyan **T**, no Dock icon).
+
+```bash
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python main.py
+```
+
+### Permission: Accessibility
+
+macOS only lets an app watch and type keystrokes once you allow it under
+**System Settings → Privacy & Security → Accessibility**. Turn on **Typhoon**
+(the built app) or, when running from source, the terminal app you started it
+from. Until then the menu shows **⚠ Grant Accessibility access…**. Typhoon
+retries every 3 seconds, so no restart is needed after you allow it.
+
+### Hotkey
+
+Default: **`⌃⌥⌘` (Control + Option + Command)**. Press all three, then let go:
+the fix happens on release, so held modifiers never leak into the typed text.
+Pressing any other key while holding them cancels it. Change it from the menu
+(**Change hotkey…**, then press the new combination; Esc cancels). Combinations
+that include a normal key, e.g. `ctrl+alt+space`, fire on key-down and swallow
+the key. Besides Enter/Tab/Esc/arrows, the buffer also resets on a click, on any
+⌃/⌥/⌘ shortcut (⌘V, ⌘Z, ⌘Tab, ⌘N…) and when the frontmost app changes, because
+each of those changes what is under the caret.
+
+### Build the app
+
+```bash
+.venv/bin/pip install -r requirements-build.txt
+.venv/bin/python build.py --install
+```
+
+Output: `dist/Typhoon.app`, copied to `~/Applications/Typhoon.app` with
+`--install`.
+
+**Sign it with a stable identity, once per Mac**, so the Accessibility grant
+survives rebuilds:
+
+```bash
+scripts/make-signing-cert.sh
+```
+
+This creates a self-signed code-signing certificate, "Typhoon Local Signing",
+in your login keychain, and `build.py` uses it automatically
+(`TYPHOON_SIGN_IDENTITY` overrides the name). Without it the build is ad-hoc
+signed, and macOS treats **every rebuild as a new app**. Toggling or re-adding it
+in the Accessibility list does not help then. Clear the old entry with
+`tccutil reset Accessibility io.github.orsason.typhoon`, relaunch, and allow
+it again.
+
+### Start at login
+
+Menu → **Start at login**, or from a terminal:
+
+```bash
+.venv/bin/python -m typhoon.autostart on --app ~/Applications/Typhoon.app
+```
+
+This writes `~/Library/LaunchAgents/io.github.orsason.typhoon.plist`, which
+runs `open -a <app>` at login. `off` removes it and `status` shows it. Logs go
+to `~/Library/Logs/Typhoon.log`. The config lives in
+`~/Library/Application Support/Typhoon/config.json` (same keys as above).
+
 ## Tests
 
 The layout conversion is pure logic and has no hardware dependency:
@@ -125,7 +195,12 @@ typhoon/
   layout.py          # Hebrew<->English key maps + convert()
   tracker.py         # in-memory "what did I just type" buffer
   config.py          # config.json load/save
-  app.py             # keyboard hooks, global hotkey, tray icon
+  autostart.py       # run at login (Windows Run key / macOS LaunchAgent)
+  app.py             # Windows: keyboard hooks, global hotkey, tray icon
+  mac_app.py         # macOS: hotkey + menu-bar app
+  mac_input.py       # macOS: Quartz event tap + synthetic typing
+  mac_keys.py        # macOS: keycodes and hotkey parsing (pure)
+  mac_lang.py        # macOS: input-source switching
 tests/
   test_layout.py
   test_version.py
@@ -147,4 +222,5 @@ right-click menu. Versioning follows [SemVer](https://semver.org/) — see
 
 - The buffer mirrors your keystrokes; it can't see text you select with the
   mouse or paste. Typhoon rewrites what *it* recorded since the last reset.
-- Windows-only (relies on the Win32 keyboard hook via `keyboard`).
+- Windows uses the Win32 keyboard hook via `keyboard`. macOS uses a Quartz event
+  tap, which receives nothing while a password field (secure input) has focus.

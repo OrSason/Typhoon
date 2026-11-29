@@ -1,14 +1,22 @@
-"""Load/save user configuration from ``config.json`` next to the project."""
+"""Load/save user configuration from ``config.json``.
+
+Windows keeps it next to the project; macOS keeps it in
+``~/Library/Application Support/Typhoon`` so the source run and the ``.app``
+share one file.
+"""
 
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
+
+IS_MAC = sys.platform == "darwin"
 
 DEFAULTS: dict = {
     # Global hotkey that rewrites the last typed segment. Change it from the
     # tray menu (Hotkey: …) or by editing this value.
-    "hotkey": "ctrl+alt+windows",
+    "hotkey": "ctrl+alt+cmd" if IS_MAC else "ctrl+alt+windows",
     # Start with conversion active.
     "enabled": True,
     # Small pause (seconds) between sending backspaces/characters so target
@@ -19,7 +27,12 @@ DEFAULTS: dict = {
     "switch_language": True,
 }
 
-CONFIG_PATH = Path(__file__).resolve().parent.parent / "config.json"
+if IS_MAC:
+    DATA_DIR = Path.home() / "Library" / "Application Support" / "Typhoon"
+else:
+    DATA_DIR = Path(__file__).resolve().parent.parent
+
+CONFIG_PATH = DATA_DIR / "config.json"
 
 
 def load() -> dict:
@@ -34,6 +47,7 @@ def load() -> dict:
 
 
 def save(cfg: dict) -> None:
+    CONFIG_PATH.parent.mkdir(parents=True, exist_ok=True)
     CONFIG_PATH.write_text(
         json.dumps(cfg, indent=2, ensure_ascii=False), encoding="utf-8"
     )

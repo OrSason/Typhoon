@@ -1,10 +1,22 @@
 # Typhoon — repo-specific guidance
 
-Windows-only background tray app that fixes wrong-keyboard-layout text
-(Hebrew ⇄ English). Pure Python.
+Background tray / menu-bar app for Windows and macOS that fixes
+wrong-keyboard-layout text (Hebrew ⇄ English). Pure Python.
 
 ## Commands
 
+### macOS
+- **Setup:** `python3 -m venv .venv && .venv/bin/pip install -r requirements.txt`
+- **Run:** `.venv/bin/python main.py` (menu bar; hotkey ⌃⌥⌘, fires on release)
+- **Test:** `.venv/bin/python -m pytest`
+- **Build + install app:** `.venv/bin/pip install -r requirements-build.txt && .venv/bin/python build.py --install`
+  → `dist/Typhoon.app`, copied to `~/Applications/Typhoon.app`. Signed with the
+  "Typhoon Local Signing" keychain identity when present (`scripts/make-signing-cert.sh`,
+  once per Mac), else ad-hoc.
+- **Autostart:** `.venv/bin/python -m typhoon.autostart on --app ~/Applications/Typhoon.app` (`off`, `status`).
+- **Log:** `~/Library/Logs/Typhoon.log`. Config: `~/Library/Application Support/Typhoon/config.json`.
+
+### Windows
 - **Setup:** `py -m venv .venv; .\.venv\Scripts\Activate.ps1; pip install -r requirements.txt`
 - **Run:** `python main.py` (lives in the system tray; hotkey rewrites last typed text)
 - **Test:** `python tests\test_layout.py` (or `pytest`)
@@ -17,43 +29,47 @@ Windows-only background tray app that fixes wrong-keyboard-layout text
   `convert()`. **Pure, unit-tested.** Add new layouts/keys here.
 - `typhoon/tracker.py` — `TypedBuffer`, the pure keystroke buffer + reset rules.
 - `typhoon/config.py` — reads/writes `config.json` (git-ignored, user-local).
-- `typhoon/autostart.py` — run-at-login toggle via the `HKCU\...\Run` registry
-  key (per-user, no admin). Path is rewritten on each enable.
-- `typhoon/winlang.py` — switches the focused window's input language after a
-  fix (`WM_INPUTLANGCHANGEREQUEST`), so the next keystrokes use the right layout.
-- `typhoon/icon.py` — `make_image()`, the tray/exe icon drawing (shared by the
-  app and `build.py`).
-- `typhoon/app.py` — the only module that touches `keyboard`/`pystray`. Keyboard
-  hooks feed the buffer; the hotkey triggers in-place replacement.
-- `build.py` — PyInstaller one-file build; renders the `.ico` then freezes
-  `main.py`.
+- `typhoon/autostart.py` — run at login: `HKCU\...\Run` on Windows, a
+  LaunchAgent on macOS. Path is rewritten on each enable.
+- `typhoon/icon.py` — `make_image()`, the tray/app icon (shared with `build.py`).
+- Windows: `typhoon/app.py` (the only module touching `keyboard`/`pystray` there)
+  and `typhoon/winlang.py` (`WM_INPUTLANGCHANGEREQUEST`).
+- macOS: `typhoon/mac_app.py` (hotkey state machine + menu bar),
+  `mac_input.py` (Quartz event tap on the main run loop + marked synthetic
+  typing), `mac_keys.py` (pure keycodes / hotkey parsing), `mac_lang.py`
+  (TIS input-source switch, main thread only).
+- `main.py` picks `mac_app` or `app` by `sys.platform`.
 
 ## Conventions
 
-- Keep keyboard/tray side-effects confined to `app.py`; keep `layout.py` and
-  `tracker.py` import-free of hardware libs so they stay testable.
+- Keep keyboard/tray side-effects in the platform app modules; keep `layout.py`,
+  `tracker.py` and `mac_keys.py` free of hardware libs so they stay testable.
 - `config.json` is local-only — never commit it (already in `.gitignore`).
-- When editing replacement logic in `app.py`, remember the `_suppress` flag:
-  synthetic keystrokes must not feed back into the buffer.
+- Windows: synthetic keystrokes must not feed back into the buffer (`_suppress`).
+  macOS: they carry `mac_input.MARKER` in `kCGEventSourceUserData`, which the
+  tap passes through.
+- macOS: AppKit and TIS calls go on the main thread (`AppHelper.callAfter`);
+  replacement typing runs on a worker thread so the tap never times out.
 
-## After a feature merges: rebuild and relaunch the tray
+## After a feature merges: rebuild and relaunch
 
-Per the global rule ("Delivering a feature is not done at merge"), a merged PR
-does not change what is running. The icon in the system tray is the process that
-was started at login, from whatever the code was *then* — it will go on fixing
-text the old way indefinitely, and nothing on screen says so.
+A merged PR does not change what is running. The tray/menu-bar icon is the
+process started at login, from whatever the code was *then*.
 
-Once the PR is on `main`:
+1. `git checkout main && git pull --ff-only` — rebuild from the updated main.
+2. Rebuild (`python build.py`, plus `--install` on macOS).
+3. **The running app is the user's, not yours — don't kill it.** Ask them to
+   quit it from the menu and relaunch, then confirm the *live* app converts with
+   the new behaviour.
 
-1. `git checkout main && git pull --ff-only` — rebuild from the updated main,
-   never from the working copy.
-2. `pip install -r requirements-build.txt; python build.py` → `dist\Typhoon.exe`.
-3. **The running tray is the user's app, not yours — don't kill it.** Ask them to
-   quit it from the tray menu and relaunch, then confirm the *live* app converts
-   with the new behaviour. A rebuilt exe on disk changes nothing while the old
-   process is still resident.
-
-If autostart is on, login starts whatever path the `HKCU\...\Run` key holds.
-`typhoon/autostart.py` rewrites that path on each enable, so a build that moved
-needs the toggle re-applied — otherwise every login quietly resurrects the old
-exe and the rebuild looks like it never happened.
+- Windows: login starts whatever path the `HKCU\...\Run` key holds; re-apply the
+  toggle if the build moved.
+- macOS: with the "Typhoon Local Signing" identity, the Accessibility grant
+  survives rebuilds (the requirement is identifier + certificate leaf). An
+  **ad-hoc** build is pinned to its cdhash: each rebuild is a new app, and
+  toggling or re-adding it in Settings does **not** fix that. Run
+  `tccutil reset Accessibility io.github.orsason.typhoon`, relaunch, and have the
+  user allow it again. Check with `codesign -d -r- ~/Applications/Typhoon.app`
+  and the log line "event tap running".
+- macOS buffer resets: click, any ⌃/⌥/⌘ shortcut, frontmost-app change, plus the
+  shared `TypedBuffer.RESET_KEYS`.
