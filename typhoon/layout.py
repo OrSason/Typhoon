@@ -27,6 +27,8 @@ EN_TO_HE: dict[str, str] = {
 
 # Inverse map: Hebrew char -> English char on the same physical key.
 HE_TO_EN: dict[str, str] = {he: en for en, he in EN_TO_HE.items()}
+# macOS Hebrew layout types a geresh on the W key instead of an apostrophe.
+HE_TO_EN["׳"] = "w"
 
 
 def _is_hebrew(ch: str) -> bool:

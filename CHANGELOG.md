@@ -8,6 +8,29 @@ See [docs/VERSIONING.md](docs/VERSIONING.md) for how versions are decided.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-29
+
+### Added
+- macOS support: menu-bar app built on a Quartz event tap (`typhoon/mac_app.py`,
+  `mac_input.py`, `mac_keys.py`), default hotkey `⌃⌥⌘` (fires on release).
+- Input-source switch after a fix on macOS via the Text Input Sources API
+  (`typhoon/mac_lang.py`).
+- "Start at login" on macOS via a per-user LaunchAgent; also
+  `python -m typhoon.autostart on [--app PATH]|off|status`.
+- `build.py` produces `dist/Typhoon.app` (menu-bar only) on macOS; `--install`
+  copies it to `~/Applications`. It signs with the "Typhoon Local Signing"
+  identity when present, so the Accessibility grant survives rebuilds.
+- `scripts/make-signing-cert.sh` creates that self-signed identity in the login
+  keychain.
+- On macOS the typed buffer also resets on a click, on any ⌃/⌥/⌘ shortcut and
+  when the frontmost app changes.
+- macOS Hebrew layout's geresh (`׳`, on the W key) converts to `w`.
+
+### Changed
+- `autostart.py` imports `winreg` lazily so the module loads on every OS.
+- On macOS the config lives in `~/Library/Application Support/Typhoon/`.
+- `requirements.txt` uses platform markers (`keyboard` on Windows, PyObjC on macOS).
+
 ## [0.2.0] - 2026-06-27
 
 ### Added
@@ -33,6 +56,7 @@ See [docs/VERSIONING.md](docs/VERSIONING.md) for how versions are decided.
 - "Start with Windows" run-at-login toggle (per-user `Run` registry key).
 - PyInstaller one-file build (`build.py`) producing a standalone `Typhoon.exe`.
 
-[Unreleased]: https://github.com/OrSason/Typhoon/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/OrSason/Typhoon/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/OrSason/Typhoon/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/OrSason/Typhoon/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/OrSason/Typhoon/releases/tag/v0.1.0

@@ -12,6 +12,7 @@ dist/
 # PyInstaller build artifacts
 *.spec
 assets/typhoon.ico
+assets/typhoon.icns
 
 # Virtual environments
 .venv/
