@@ -14,7 +14,7 @@ import keyboard
 import pystray
 from PIL import Image
 
-from . import __version__, autostart, config, icon, layout, winlang
+from . import __version__, autostart, config, icon, layout, monitor, winlang
 from .tracker import TypedBuffer
 
 
@@ -29,6 +29,8 @@ class TyphoonApp:
         self._suppress = False
         self.icon: pystray.Icon | None = None
         self._hotkey_handle = None
+        self._monitor_handle = None
+        self._switching_monitor = threading.Lock()
 
     # ----- keyboard handling -------------------------------------------------
 
@@ -117,6 +119,53 @@ class TyphoonApp:
         finally:
             self._replacing.release()
 
+    # ----- monitor switch ----------------------------------------------------
+
+    @staticmethod
+    def _is_pressed(name: str) -> bool:
+        try:
+            return bool(keyboard.is_pressed(name))
+        except (ValueError, KeyError):
+            return False
+
+    def _switch_monitor(self, *_args) -> None:
+        # Waits on key releases, so keep it off the keyboard-hook thread.
+        threading.Thread(target=self._switch_monitor_worker, daemon=True).start()
+
+    def _switch_monitor_worker(self) -> None:
+        """Cut the display signal so the monitor re-scans to the other computer."""
+        if not self._switching_monitor.acquire(blocking=False):
+            return
+        try:
+            # Letting go of the hotkey is input, and input wakes the display
+            # again — wait until every key is up before cutting the signal.
+            held = set(monitor.hotkey_keys(self.cfg.get("monitor_hotkey") or ""))
+            held.update(("ctrl", "alt", "shift", "left windows", "right windows"))
+            monitor.wait_released(held, self._is_pressed)
+            time.sleep(monitor.SETTLE_SECONDS)
+            monitor.display_off()
+        finally:
+            self._switching_monitor.release()
+
+    def _register_monitor_hotkey(self) -> None:
+        """Bind ``cfg['monitor_hotkey']``; an empty or invalid value binds nothing."""
+        if self._monitor_handle is not None:
+            try:
+                keyboard.remove_hotkey(self._monitor_handle)
+            except (KeyError, ValueError):
+                pass
+            self._monitor_handle = None
+        hotkey = (self.cfg.get("monitor_hotkey") or "").strip()
+        if not hotkey:
+            return
+        try:
+            self._monitor_handle = keyboard.add_hotkey(
+                hotkey, self._switch_monitor, suppress=self._should_suppress(hotkey)
+            )
+        except ValueError:
+            # Unknown key name in config.json: leave the tray item as the way in.
+            self._monitor_handle = None
+
     # ----- tray icon ---------------------------------------------------------
 
     def _make_image(self) -> Image.Image:
@@ -164,6 +213,11 @@ class TyphoonApp:
             pystray.MenuItem(
                 lambda _item: f"Change hotkey  ({self.cfg['hotkey']})",
                 self._change_hotkey,
+            ),
+            pystray.MenuItem(
+                lambda _item: "Switch monitor to other computer"
+                + (f"  ({self.cfg['monitor_hotkey']})" if self._monitor_handle else ""),
+                self._switch_monitor,
             ),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Quit", self._quit),
@@ -226,6 +280,7 @@ class TyphoonApp:
     def run(self) -> None:
         keyboard.hook(self._on_key)
         self._register_hotkey()
+        self._register_monitor_hotkey()
         self.icon = pystray.Icon(
             "typhoon",
             self._make_image(),

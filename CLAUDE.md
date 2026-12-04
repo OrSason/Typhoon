@@ -31,6 +31,9 @@ wrong-keyboard-layout text (Hebrew ⇄ English). Pure Python.
 - `typhoon/config.py` — reads/writes `config.json` (git-ignored, user-local).
 - `typhoon/autostart.py` — run at login: `HKCU\...\Run` on Windows, a
   LaunchAgent on macOS. Path is rewritten on each enable.
+- `typhoon/monitor.py` — shared-monitor switch: `display_off()` (Windows
+  `SC_MONITORPOWER`, macOS `pmset displaysleepnow`) plus pure key-release
+  helpers. Both app modules bind `monitor_hotkey` to it.
 - `typhoon/icon.py` — `make_image()`, the tray/app icon (shared with `build.py`).
 - Windows: `typhoon/app.py` (the only module touching `keyboard`/`pystray` there)
   and `typhoon/winlang.py` (`WM_INPUTLANGCHANGEREQUEST`).

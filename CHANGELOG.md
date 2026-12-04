@@ -8,6 +8,15 @@ See [docs/VERSIONING.md](docs/VERSIONING.md) for how versions are decided.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-04
+
+### Added
+- Monitor-switch hotkey (default `Ctrl+Alt+M`, config key `monitor_hotkey`) and
+  a matching tray / menu-bar item, for two computers sharing one monitor. It
+  cuts this computer's display signal so the monitor's auto-scan moves to the
+  other one (`typhoon/monitor.py`). Written for a monitor that ignores DDC/CI
+  input-select commands.
+
 ## [0.3.0] - 2026-11-29
 
 ### Added
@@ -56,7 +65,8 @@ See [docs/VERSIONING.md](docs/VERSIONING.md) for how versions are decided.
 - "Start with Windows" run-at-login toggle (per-user `Run` registry key).
 - PyInstaller one-file build (`build.py`) producing a standalone `Typhoon.exe`.
 
-[Unreleased]: https://github.com/OrSason/Typhoon/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/OrSason/Typhoon/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/OrSason/Typhoon/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/OrSason/Typhoon/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/OrSason/Typhoon/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/OrSason/Typhoon/releases/tag/v0.1.0

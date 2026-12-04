@@ -85,7 +85,8 @@ local preference). Defaults:
   "hotkey": "ctrl+alt+windows",
   "enabled": true,
   "send_delay": 0.005,
-  "switch_language": true
+  "switch_language": true,
+  "monitor_hotkey": "ctrl+alt+m"
 }
 ```
 
@@ -177,6 +178,27 @@ runs `open -a <app>` at login. `off` removes it and `status` shows it. Logs go
 to `~/Library/Logs/Typhoon.log`. The config lives in
 `~/Library/Application Support/Typhoon/config.json` (same keys as above).
 
+## Switch a shared monitor between two computers
+
+If two computers share one monitor, **Ctrl+Alt+M** (⌃⌥M on macOS) hands the
+monitor to the other one. The same action is in the tray / menu-bar menu as
+**Switch monitor to other computer**.
+
+It works by turning off *this* computer's display signal; the monitor then
+scans its inputs and lands on the one that still has a picture. That makes it
+work on monitors that ignore direct input-select (DDC/CI) commands, but it has
+limits:
+
+- The switch takes a few seconds — that is the monitor scanning, not Typhoon.
+- The other computer must be awake and sending a picture.
+- Don't touch this computer's mouse or keyboard until the other one appears;
+  any input wakes the display and cancels the switch.
+- It needs a monitor that auto-switches to an active input when its current
+  one goes dark.
+
+Change the combo with `"monitor_hotkey"` in `config.json`; set it to `""` to
+turn the hotkey off (the menu item stays).
+
 ## Tests
 
 The layout conversion is pure logic and has no hardware dependency:
@@ -195,6 +217,7 @@ typhoon/
   layout.py          # Hebrew<->English key maps + convert()
   tracker.py         # in-memory "what did I just type" buffer
   config.py          # config.json load/save
+  monitor.py         # shared-monitor switch (cuts the display signal)
   autostart.py       # run at login (Windows Run key / macOS LaunchAgent)
   app.py             # Windows: keyboard hooks, global hotkey, tray icon
   mac_app.py         # macOS: hotkey + menu-bar app
