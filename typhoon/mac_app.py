@@ -11,12 +11,13 @@ import logging
 import subprocess
 import sys
 import threading
+import time
 
 import AppKit
 import pystray
 from PyObjCTools import AppHelper
 
-from . import __version__, autostart, config, icon, layout, mac_lang
+from . import __version__, autostart, config, icon, layout, mac_lang, monitor
 from .mac_input import (
     FLAGS_CHANGED,
     KEY_DOWN,
@@ -47,6 +48,8 @@ class TyphoonMacApp:
         self._tap = KeyTap(self._on_event)
         self.icon: pystray.Icon | None = None
         self._hk_mods, self._hk_key = self._parse_cfg_hotkey()
+        self._mon_mods, self._mon_key = self._parse_monitor_hotkey()
+        self._switching_monitor = threading.Lock()
         self._armed = False
         self._capturing = False
         self._cap_mods: frozenset[str] = frozenset()
@@ -59,6 +62,21 @@ class TyphoonMacApp:
             log.warning("invalid hotkey %r, using default", self.cfg["hotkey"])
             self.cfg["hotkey"] = config.DEFAULTS["hotkey"]
             return parse_hotkey(self.cfg["hotkey"])
+
+    def _parse_monitor_hotkey(self) -> tuple[frozenset[str], str | None]:
+        """Monitor-switch hotkey; ``(frozenset(), None)`` means it is off."""
+        hotkey = (self.cfg.get("monitor_hotkey") or "").strip()
+        if not hotkey:
+            return frozenset(), None
+        try:
+            mods, key = parse_hotkey(hotkey)
+        except ValueError:
+            log.warning("invalid monitor_hotkey %r, switch hotkey disabled", hotkey)
+            return frozenset(), None
+        if key is None or not mods:
+            log.warning("monitor_hotkey %r needs modifiers and a key; disabled", hotkey)
+            return frozenset(), None
+        return mods, key
 
     # ----- keyboard handling (main thread) -----------------------------------
 
@@ -80,6 +98,9 @@ class TyphoonMacApp:
         self._armed = False
         if self._hk_key is not None and name == self._hk_key and mods == self._hk_mods:
             self._trigger()
+            return True
+        if self._mon_key is not None and name == self._mon_key and mods == self._mon_mods:
+            self._switch_monitor()
             return True
         self._reset_if_app_changed()
         if mods & _TEXT_BLOCKING_MODS:
@@ -147,6 +168,25 @@ class TyphoonMacApp:
     def _switch_lang(self, lang: str) -> None:
         ok = mac_lang.switch(lang)
         log.info("input source -> %s: %s (now %s)", lang, ok, mac_lang.current_id())
+
+    # ----- monitor switch (worker thread) ------------------------------------
+
+    def _switch_monitor(self, *_args) -> None:
+        threading.Thread(target=self._switch_monitor_worker, daemon=True).start()
+
+    def _switch_monitor_worker(self) -> None:
+        """Sleep the display so the monitor re-scans to the other computer."""
+        if not self._switching_monitor.acquire(blocking=False):
+            return
+        try:
+            # Key releases are input and would wake the display again.
+            wait_modifiers_released()
+            time.sleep(monitor.SETTLE_SECONDS)
+            log.info("monitor switch: display off -> %s", monitor.display_off())
+        except Exception:
+            log.exception("monitor switch failed")
+        finally:
+            self._switching_monitor.release()
 
     # ----- hotkey capture ----------------------------------------------------
 
@@ -239,6 +279,15 @@ class TyphoonMacApp:
             pystray.MenuItem(
                 lambda _item: f"Change hotkey  ({display_hotkey(self.cfg['hotkey'])})",
                 self._change_hotkey,
+            ),
+            pystray.MenuItem(
+                lambda _item: "Switch monitor to other computer"
+                + (
+                    f"  ({display_hotkey(self.cfg['monitor_hotkey'])})"
+                    if self._mon_key is not None
+                    else ""
+                ),
+                self._switch_monitor,
             ),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Quit Typhoon", self._quit),

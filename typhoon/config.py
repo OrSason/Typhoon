@@ -25,6 +25,9 @@ DEFAULTS: dict = {
     # After fixing text, switch the focused window's input language to match
     # (Hebrew gibberish -> English, and vice-versa). Set false to leave it.
     "switch_language": True,
+    # Hotkey that hands a shared monitor to the other computer by cutting this
+    # one's display signal (see ``typhoon/monitor.py``). "" turns it off.
+    "monitor_hotkey": "ctrl+alt+m",
 }
 
 if IS_MAC:
