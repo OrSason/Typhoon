@@ -29,6 +29,9 @@ wrong-keyboard-layout text (Hebrew ⇄ English). Pure Python.
   `convert()`. **Pure, unit-tested.** Add new layouts/keys here.
 - `typhoon/tracker.py` — `TypedBuffer`, the pure keystroke buffer + reset rules.
 - `typhoon/config.py` — reads/writes `config.json` (git-ignored, user-local).
+  `data_dir()` picks the folder: project root for a Windows source run,
+  `%APPDATA%\Typhoon` for the frozen exe (its `__file__` is in a temp unpack
+  folder), `~/Library/Application Support/Typhoon` on macOS.
 - `typhoon/autostart.py` — run at login: `HKCU\...\Run` on Windows, a
   LaunchAgent on macOS. Path is rewritten on each enable.
 - `typhoon/monitor.py` — shared-monitor switch: `display_off()` (Windows

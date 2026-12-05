@@ -77,8 +77,10 @@ generates `assets\typhoon.ico` for the exe icon.
 
 ## Configuration
 
-A `config.json` is created/read at the project root (it's git-ignored — it's your
-local preference). Defaults:
+A `config.json` is created/read at the project root when you run from source
+(it's git-ignored — it's your local preference). The built `Typhoon.exe` keeps
+its own in `%APPDATA%\Typhoon\config.json`, so settings survive restarts and
+rebuilds. Defaults:
 
 ```json
 {

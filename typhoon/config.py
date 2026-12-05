@@ -1,13 +1,14 @@
 """Load/save user configuration from ``config.json``.
 
-Windows keeps it next to the project; macOS keeps it in
-``~/Library/Application Support/Typhoon`` so the source run and the ``.app``
-share one file.
+macOS keeps it in ``~/Library/Application Support/Typhoon`` so the source run
+and the ``.app`` share one file. On Windows a source run keeps it next to the
+project, and the built ``Typhoon.exe`` keeps it in the ``Typhoon`` folder under ``%APPDATA%``.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -30,10 +31,33 @@ DEFAULTS: dict = {
     "monitor_hotkey": "ctrl+alt+m",
 }
 
-if IS_MAC:
-    DATA_DIR = Path.home() / "Library" / "Application Support" / "Typhoon"
-else:
-    DATA_DIR = Path(__file__).resolve().parent.parent
+
+def data_dir(
+    platform: str,
+    frozen: bool,
+    home: Path,
+    appdata: str | None,
+    source_root: Path,
+) -> Path:
+    """Where ``config.json`` lives. Pure, so every case is unit-testable."""
+    if platform == "darwin":
+        return home / "Library" / "Application Support" / "Typhoon"
+    if frozen:
+        # A one-file exe unpacks into a temp folder that is deleted on exit,
+        # and ``__file__`` points inside it — settings saved there never
+        # survived a restart. Use the per-user roaming folder instead.
+        base = Path(appdata) if appdata else home / "AppData" / "Roaming"
+        return base / "Typhoon"
+    return source_root
+
+
+DATA_DIR = data_dir(
+    sys.platform,
+    bool(getattr(sys, "frozen", False)),
+    Path.home(),
+    os.environ.get("APPDATA"),
+    Path(__file__).resolve().parent.parent,
+)
 
 CONFIG_PATH = DATA_DIR / "config.json"
 

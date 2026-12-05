@@ -8,6 +8,14 @@ See [docs/VERSIONING.md](docs/VERSIONING.md) for how versions are decided.
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-04
+
+### Fixed
+- Windows: settings changed in the built `Typhoon.exe` (hotkey, Enabled) were
+  lost on restart. The one-file exe unpacks to a temporary folder and
+  `config.json` was written there; it now lives in `%APPDATA%\Typhoon`. A
+  source run still keeps it at the project root.
+
 ## [0.4.0] - 2026-12-04
 
 ### Added
@@ -65,7 +73,8 @@ See [docs/VERSIONING.md](docs/VERSIONING.md) for how versions are decided.
 - "Start with Windows" run-at-login toggle (per-user `Run` registry key).
 - PyInstaller one-file build (`build.py`) producing a standalone `Typhoon.exe`.
 
-[Unreleased]: https://github.com/OrSason/Typhoon/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/OrSason/Typhoon/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/OrSason/Typhoon/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/OrSason/Typhoon/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/OrSason/Typhoon/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/OrSason/Typhoon/compare/v0.1.0...v0.2.0
