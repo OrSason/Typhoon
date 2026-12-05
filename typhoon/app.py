@@ -7,6 +7,7 @@ the other keyboard layout.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 
@@ -14,8 +15,11 @@ import keyboard
 import pystray
 from PIL import Image
 
-from . import __version__, autostart, config, icon, layout, monitor, winlang
+from . import __version__, autostart, config, icon, layout, logi, monitor, winlang
 from .tracker import TypedBuffer
+
+log = logging.getLogger("typhoon")
+LOG_PATH = config.DATA_DIR / "typhoon.log"
 
 
 class TyphoonApp:
@@ -143,9 +147,28 @@ class TyphoonApp:
             held.update(("ctrl", "alt", "shift", "left windows", "right windows"))
             monitor.wait_released(held, self._is_pressed)
             time.sleep(monitor.SETTLE_SECONDS)
-            monitor.display_off()
+            log.info("monitor switch: display off -> %s", monitor.display_off())
+            channel = logi.valid_channel(self.cfg.get("logi_switch_to"))
+            if channel is not None:
+                for name, result in logi.switch_all(channel).items():
+                    log.info("logitech %s: %s", name, result)
+            delay = float(self.cfg.get("monitor_return_after") or 0)
+            if delay > 0:
+                timer = threading.Timer(delay, self._wake_display)
+                timer.daemon = True
+                timer.start()
+        except Exception:
+            log.exception("monitor switch failed")
         finally:
             self._switching_monitor.release()
+
+    @staticmethod
+    def _wake_display() -> None:
+        """Signal back on while the monitor shows the other computer, ready for the next switch."""
+        try:
+            log.info("monitor switch: display back on (auto-return) -> %s", monitor.display_on())
+        except Exception:
+            log.exception("display wake failed")
 
     def _register_monitor_hotkey(self) -> None:
         """Bind ``cfg['monitor_hotkey']``; an empty or invalid value binds nothing."""
@@ -290,5 +313,16 @@ class TyphoonApp:
         self.icon.run()
 
 
+def _setup_logging() -> None:
+    LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s: %(message)s",
+        handlers=[logging.FileHandler(LOG_PATH, encoding="utf-8")],
+    )
+
+
 def main() -> None:
+    _setup_logging()
+    log.info("Typhoon %s starting", __version__)
     TyphoonApp().run()

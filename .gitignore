@@ -36,3 +36,6 @@ Thumbs.db
 .ruff_cache/
 .coverage
 htmlcov/
+
+# Windows log (source run writes it at the project root)
+typhoon.log

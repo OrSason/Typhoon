@@ -1,0 +1,155 @@
+"""Move Logitech Easy-Switch keyboards and mice to another computer.
+
+Speaks HID++ 2.0 to Bluetooth devices directly (device index 0xFF) and uses
+feature 0x1814 "Change Host", the same command the Easy-Switch button sends.
+Channels are 1-based here, as printed on the device.
+"""
+
+from __future__ import annotations
+
+import ctypes
+import logging
+import sys
+import time
+from typing import Callable
+
+log = logging.getLogger("typhoon")
+
+LOGITECH_VID = 0x046D
+HIDPP_USAGE_PAGE = 0xFF43
+HIDPP_LONG_USAGE = 0x0202
+LONG_REPORT = 0x11
+LONG_LEN = 20
+DIRECT = 0xFF
+SWID = 0x0A
+ROOT_INDEX = 0x00
+CHANGE_HOST = 0x1814
+_ERROR = 0xFF
+
+
+def build_request(feature_index: int, function: int, params: bytes = b"") -> bytes:
+    msg = bytes([LONG_REPORT, DIRECT, feature_index, (function << 4) | SWID]) + params
+    return msg.ljust(LONG_LEN, b"\0")
+
+
+def parse_response(request: bytes, response: bytes) -> tuple[str, bytes] | None:
+    """``("ok", payload)`` / ``("error", code)`` if *response* answers *request*, else None."""
+    if len(response) < 6 or response[1] != request[1]:
+        return None
+    if response[2] == _ERROR and response[3] == request[2] and response[4] == request[3]:
+        return "error", bytes([response[5]])
+    if response[0] == LONG_REPORT and response[2] == request[2] and response[3] == request[3]:
+        return "ok", bytes(response[4:])
+    return None
+
+
+def valid_channel(channel) -> int | None:
+    try:
+        value = int(channel)
+    except (TypeError, ValueError):
+        return None
+    return value if 1 <= value <= 3 else None
+
+
+def _call(dev, feature_index: int, function: int, params: bytes = b"", timeout: float = 1.5):
+    request = build_request(feature_index, function, params)
+    dev.write(request)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        data = dev.read(64, 200)
+        if data:
+            answer = parse_response(request, bytes(data))
+            if answer is not None:
+                return answer
+    return "timeout", b""
+
+
+def switch_device(dev, channel: int) -> str:
+    """Send one opened device to *channel*. Returns what happened, for the log."""
+    status, data = _call(dev, ROOT_INDEX, 0, CHANGE_HOST.to_bytes(2, "big"))
+    if status != "ok" or not data[0]:
+        return f"no change-host feature ({status})"
+    index = data[0]
+    status, data = _call(dev, index, 0)
+    if status != "ok":
+        return f"host info {status}"
+    hosts, current = data[0], data[1] + 1
+    if channel > hosts:
+        return f"has only {hosts} channels"
+    if current == channel:
+        return f"already on channel {channel}"
+    dev.write(build_request(index, 1, bytes([channel - 1])))
+    return f"channel {current} -> {channel}"
+
+
+_shared_ready = False
+
+
+def _hid():
+    """The ``hid`` module, set on macOS to open devices shared instead of seizing them."""
+    global _shared_ready
+    import hid
+
+    if sys.platform == "darwin" and not _shared_ready:
+        lib = ctypes.CDLL(hid.__file__)
+        lib.hid_init()
+        lib.hid_darwin_set_open_exclusive(0)
+        _shared_ready = True
+    return hid
+
+
+def keyboard_product_ids(hid_module=None) -> list[int]:
+    """Product ids of connected Logitech keyboards that also speak HID++."""
+    hid_module = hid_module or _hid()
+    infos = list(hid_module.enumerate(LOGITECH_VID))
+    hidpp = {i.get("product_id") for i in infos if i.get("usage_page") == HIDPP_USAGE_PAGE}
+    keyboards = {
+        i.get("product_id") for i in infos if i.get("usage_page") == 0x01 and i.get("usage") == 0x06
+    }
+    return sorted(pid for pid in hidpp & keyboards if pid is not None)
+
+
+def _open(hid_module, info, opener, open_timeout: float, sleep=time.sleep):
+    deadline = time.monotonic() + open_timeout
+    while True:
+        try:
+            if opener is not None:
+                return opener(info)
+            dev = hid_module.device()
+            dev.open_path(info["path"])
+            return dev
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise
+            sleep(0.1)
+
+
+def switch_all(
+    channel: int,
+    hid_module=None,
+    opener: Callable | None = None,
+    open_timeout: float = 0.0,
+) -> dict[str, str]:
+    """Send every Bluetooth HID++ Logitech device to *channel*. ``{product: result}``.
+
+    *open_timeout* keeps retrying a device that will not open yet (Karabiner letting go).
+    """
+    hid_module = hid_module or _hid()
+    results: dict[str, str] = {}
+    for info in hid_module.enumerate(LOGITECH_VID):
+        if info.get("usage_page") != HIDPP_USAGE_PAGE or info.get("usage") != HIDPP_LONG_USAGE:
+            continue
+        name = info.get("product_string") or hex(info.get("product_id", 0))
+        dev = None
+        try:
+            dev = _open(hid_module, info, opener, open_timeout)
+            results[name] = switch_device(dev, channel)
+        except Exception as exc:
+            results[name] = f"failed: {exc}"
+        finally:
+            if dev is not None:
+                try:
+                    dev.close()
+                except Exception:
+                    pass
+    return results

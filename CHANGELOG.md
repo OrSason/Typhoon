@@ -8,6 +8,26 @@ See [docs/VERSIONING.md](docs/VERSIONING.md) for how versions are decided.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-05
+
+### Added
+- macOS: `monitor_display` config key. When set to a display's name (e.g.
+  `"Redmi 30 HFCW"`), the monitor switch turns off only that display's signal
+  instead of sleeping every display. It turns back on by itself after
+  `monitor_return_after` seconds (default 10) so the other computer's switch
+  hotkey alone brings the monitor back; pressing again (menu: **Take monitor
+  back**) turns it on sooner. Typhoon also turns it back on at quit and at the
+  next start, since macOS keeps the display off after the process exits.
+- `logi_switch_to` config key: the monitor switch also moves Bluetooth
+  Logitech Easy-Switch keyboards and mice to that channel (HID++ 2.0 feature
+  0x1814, `typhoon/logi.py`), on both macOS and Windows. Adds `hidapi`.
+- Windows: `monitor_return_after` wakes the display again after the switch so
+  the next switch from the other computer finds a picture; switch results and
+  errors are logged to `typhoon.log` next to `config.json`.
+- macOS: while switching, Typhoon briefly marks the Logitech keyboard ignored
+  in Karabiner-Elements (which otherwise holds it exclusively) and restores
+  `karabiner.json` byte for byte afterwards (`typhoon/karabiner.py`).
+
 ## [0.4.1] - 2026-12-04
 
 ### Fixed
@@ -73,7 +93,8 @@ See [docs/VERSIONING.md](docs/VERSIONING.md) for how versions are decided.
 - "Start with Windows" run-at-login toggle (per-user `Run` registry key).
 - PyInstaller one-file build (`build.py`) producing a standalone `Typhoon.exe`.
 
-[Unreleased]: https://github.com/OrSason/Typhoon/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/OrSason/Typhoon/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/OrSason/Typhoon/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/OrSason/Typhoon/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/OrSason/Typhoon/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/OrSason/Typhoon/compare/v0.2.0...v0.3.0

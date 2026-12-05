@@ -29,6 +29,14 @@ DEFAULTS: dict = {
     # Hotkey that hands a shared monitor to the other computer by cutting this
     # one's display signal (see ``typhoon/monitor.py``). "" turns it off.
     "monitor_hotkey": "ctrl+alt+m",
+    # macOS: name of the one display to hand over; "" sleeps every display.
+    "monitor_display": "",
+    # Seconds until this computer's signal comes back on by itself, so the next
+    # switch from the other computer finds a picture here. 0 leaves it off.
+    "monitor_return_after": 10,
+    # Logitech Easy-Switch channel (1-3) of the other computer; the monitor
+    # switch also moves Bluetooth keyboards and mice there. 0 turns it off.
+    "logi_switch_to": 0,
 }
 
 
