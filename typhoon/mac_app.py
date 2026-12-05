@@ -17,7 +17,7 @@ import AppKit
 import pystray
 from PyObjCTools import AppHelper
 
-from . import __version__, autostart, config, icon, layout, mac_lang, monitor
+from . import __version__, autostart, config, icon, karabiner, layout, logi, mac_display, mac_lang, monitor
 from .mac_input import (
     FLAGS_CHANGED,
     KEY_DOWN,
@@ -25,6 +25,7 @@ from .mac_input import (
     KeyTap,
     Typer,
     accessibility_trusted,
+    input_monitoring_granted,
     wait_modifiers_released,
 )
 from .mac_keys import KEYCODE_NAMES, display_hotkey, format_hotkey, mods_from_flags, parse_hotkey
@@ -36,6 +37,10 @@ _ACCESSIBILITY_URL = (
     "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
 )
 _TEXT_BLOCKING_MODS = frozenset({"ctrl", "alt", "cmd"})
+_TOGGLE_DEBOUNCE = 1.5
+_HANDED_OFF_PATH = config.DATA_DIR / "display_off.json"
+_KARABINER_MARKER = config.DATA_DIR / "karabiner_release.json"
+_KARABINER_WAIT = 3.0
 
 
 class TyphoonMacApp:
@@ -49,7 +54,10 @@ class TyphoonMacApp:
         self.icon: pystray.Icon | None = None
         self._hk_mods, self._hk_key = self._parse_cfg_hotkey()
         self._mon_mods, self._mon_key = self._parse_monitor_hotkey()
+        self._per_mods, self._per_key = self._parse_monitor_hotkey("logi_hotkey")
         self._switching_monitor = threading.Lock()
+        self._handed_off: int | None = None
+        self._last_toggle = 0.0
         self._armed = False
         self._capturing = False
         self._cap_mods: frozenset[str] = frozenset()
@@ -63,18 +71,18 @@ class TyphoonMacApp:
             self.cfg["hotkey"] = config.DEFAULTS["hotkey"]
             return parse_hotkey(self.cfg["hotkey"])
 
-    def _parse_monitor_hotkey(self) -> tuple[frozenset[str], str | None]:
-        """Monitor-switch hotkey; ``(frozenset(), None)`` means it is off."""
-        hotkey = (self.cfg.get("monitor_hotkey") or "").strip()
+    def _parse_monitor_hotkey(self, setting: str = "monitor_hotkey") -> tuple[frozenset[str], str | None]:
+        """A switch hotkey from *setting*; ``(frozenset(), None)`` means it is off."""
+        hotkey = (self.cfg.get(setting) or "").strip()
         if not hotkey:
             return frozenset(), None
         try:
             mods, key = parse_hotkey(hotkey)
         except ValueError:
-            log.warning("invalid monitor_hotkey %r, switch hotkey disabled", hotkey)
+            log.warning("invalid %s %r, switch hotkey disabled", setting, hotkey)
             return frozenset(), None
         if key is None or not mods:
-            log.warning("monitor_hotkey %r needs modifiers and a key; disabled", hotkey)
+            log.warning("%s %r needs modifiers and a key; disabled", setting, hotkey)
             return frozenset(), None
         return mods, key
 
@@ -101,6 +109,9 @@ class TyphoonMacApp:
             return True
         if self._mon_key is not None and name == self._mon_key and mods == self._mon_mods:
             self._switch_monitor()
+            return True
+        if self._per_key is not None and name == self._per_key and mods == self._per_mods:
+            self._switch_peripherals()
             return True
         self._reset_if_app_changed()
         if mods & _TEXT_BLOCKING_MODS:
@@ -172,7 +183,88 @@ class TyphoonMacApp:
     # ----- monitor switch (worker thread) ------------------------------------
 
     def _switch_monitor(self, *_args) -> None:
-        threading.Thread(target=self._switch_monitor_worker, daemon=True).start()
+        if (self.cfg.get("monitor_display") or "").strip():
+            AppHelper.callAfter(self._toggle_display)
+        else:
+            threading.Thread(target=self._switch_monitor_worker, daemon=True).start()
+
+    def _toggle_display(self) -> None:
+        """Hand the configured display to the other computer, or take it back (main thread)."""
+        now = time.monotonic()
+        if now - self._last_toggle < _TOGGLE_DEBOUNCE:
+            return
+        self._last_toggle = now
+        try:
+            if self._handed_off is not None:
+                self._display_back_on("hotkey")
+            else:
+                name = self.cfg["monitor_display"]
+                displays = mac_display.active_displays()
+                display_id = monitor.match_display(name, displays)
+                if display_id is None:
+                    log.warning("monitor switch: no display named %r in %s", name, displays)
+                elif len(displays) < 2:
+                    log.warning("monitor switch: %r is the only display, not turning it off", name)
+                else:
+                    ok = mac_display.set_enabled(display_id, False)
+                    log.info("monitor switch: display %d (%s) off -> %s", display_id, name, ok)
+                    if ok:
+                        self._handed_off = display_id
+                        monitor.save_handed_off(_HANDED_OFF_PATH, display_id)
+                        self._switch_peripherals()
+                        delay = float(self.cfg.get("monitor_return_after") or 0)
+                        if delay > 0:
+                            AppHelper.callLater(delay, self._auto_return, display_id)
+        except Exception:
+            log.exception("monitor switch failed")
+        self._update_menu()
+
+    def _switch_peripherals(self, *_args) -> None:
+        threading.Thread(target=self._switch_peripherals_worker, daemon=True).start()
+
+    def _switch_peripherals_worker(self) -> None:
+        """Move Logitech keyboards and mice to the other computer's Easy-Switch channel."""
+        channel = logi.valid_channel(self.cfg.get("logi_switch_to"))
+        if channel is None:
+            return
+        try:
+            wait_modifiers_released()
+            time.sleep(monitor.SETTLE_SECONDS)
+            keyboards = logi.keyboard_product_ids()
+            with karabiner.released(logi.LOGITECH_VID, keyboards, _KARABINER_MARKER) as freed:
+                if freed:
+                    log.info("karabiner: released %s", [hex(pid) for pid in keyboards])
+                results = logi.switch_all(channel, open_timeout=_KARABINER_WAIT if freed else 0.0)
+            for name, result in results.items():
+                log.info("logitech %s: %s", name, result)
+        except Exception:
+            log.exception("logitech switch failed")
+
+    def _auto_return(self, display_id: int) -> None:
+        """Turn the display back on once the monitor has settled on the other computer."""
+        if self._handed_off == display_id:
+            self._display_back_on("auto-return")
+            self._update_menu()
+
+    def _display_back_on(self, reason: str) -> bool:
+        display_id = self._handed_off
+        if display_id is None:
+            return True
+        ok = mac_display.set_enabled(display_id, True)
+        log.info("monitor switch: display %d back on (%s) -> %s", display_id, reason, ok)
+        if ok:
+            self._handed_off = None
+            monitor.save_handed_off(_HANDED_OFF_PATH, None)
+        return ok
+
+    def _restore_leftover_display(self) -> None:
+        """Re-enable a display a previous run turned off and never brought back."""
+        if karabiner.recover(_KARABINER_MARKER):
+            log.info("karabiner: restored a release a previous run left behind")
+        display_id = monitor.load_handed_off(_HANDED_OFF_PATH)
+        if display_id is not None:
+            self._handed_off = display_id
+            self._display_back_on("startup")
 
     def _switch_monitor_worker(self) -> None:
         """Sleep the display so the monitor re-scans to the other computer."""
@@ -183,6 +275,7 @@ class TyphoonMacApp:
             wait_modifiers_released()
             time.sleep(monitor.SETTLE_SECONDS)
             log.info("monitor switch: display off -> %s", monitor.display_off())
+            self._switch_peripherals_worker()
         except Exception:
             log.exception("monitor switch failed")
         finally:
@@ -257,6 +350,10 @@ class TyphoonMacApp:
         self._update_menu()
 
     def _quit(self, *_args) -> None:
+        try:
+            self._display_back_on("quit")
+        except Exception:
+            log.exception("could not turn the display back on at quit")
         self._tap.stop()
         if self.icon is not None:
             self.icon.stop()
@@ -281,13 +378,27 @@ class TyphoonMacApp:
                 self._change_hotkey,
             ),
             pystray.MenuItem(
-                lambda _item: "Switch monitor to other computer"
+                lambda _item: (
+                    "Take monitor back"
+                    if self._handed_off is not None
+                    else "Switch monitor to other computer"
+                )
                 + (
                     f"  ({display_hotkey(self.cfg['monitor_hotkey'])})"
                     if self._mon_key is not None
                     else ""
                 ),
                 self._switch_monitor,
+            ),
+            pystray.MenuItem(
+                lambda _item: "Switch keyboard and mouse only"
+                + (
+                    f"  ({display_hotkey(self.cfg['logi_hotkey'])})"
+                    if self._per_key is not None
+                    else ""
+                ),
+                self._switch_peripherals,
+                visible=lambda _item: logi.valid_channel(self.cfg.get("logi_switch_to")) is not None,
             ),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Quit Typhoon", self._quit),
@@ -302,6 +413,9 @@ class TyphoonMacApp:
         self.icon = pystray.Icon("typhoon", icon.make_image(self.enabled), self._title(), self._menu())
         if not accessibility_trusted(prompt=True):
             log.warning("Accessibility not granted yet; waiting for it")
+        if logi.valid_channel(self.cfg.get("logi_switch_to")) is not None:
+            log.info("input monitoring granted: %s", input_monitoring_granted(prompt=True))
+        AppHelper.callAfter(self._restore_leftover_display)
         AppHelper.callAfter(self._start_tap)
         self.icon.run()
 

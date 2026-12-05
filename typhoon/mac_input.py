@@ -32,6 +32,22 @@ MOUSE_DOWN = (
 Handler = Callable[[int, int, int, str], bool]
 
 
+def input_monitoring_granted(prompt: bool = False) -> bool:
+    """Input Monitoring lets Typhoon open the keyboard's HID++ channel."""
+    import ctypes
+    import ctypes.util
+
+    iokit = ctypes.CDLL(ctypes.util.find_library("IOKit"))
+    iokit.IOHIDCheckAccess.argtypes = [ctypes.c_uint32]
+    iokit.IOHIDCheckAccess.restype = ctypes.c_uint32
+    iokit.IOHIDRequestAccess.argtypes = [ctypes.c_uint32]
+    iokit.IOHIDRequestAccess.restype = ctypes.c_bool
+    listen_event, granted = 1, 0
+    if iokit.IOHIDCheckAccess(listen_event) == granted:
+        return True
+    return bool(iokit.IOHIDRequestAccess(listen_event)) if prompt else False
+
+
 def accessibility_trusted(prompt: bool = False) -> bool:
     import HIServices
 

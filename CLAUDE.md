@@ -20,6 +20,7 @@ wrong-keyboard-layout text (Hebrew ⇄ English). Pure Python.
 - **Setup:** `py -m venv .venv; .\.venv\Scripts\Activate.ps1; pip install -r requirements.txt`
 - **Run:** `python main.py` (lives in the system tray; hotkey rewrites last typed text)
 - **Test:** `python tests\test_layout.py` (or `pytest`)
+- **Log:** `typhoon.log` next to `config.json` (`%APPDATA%\Typhoon` for the exe).
 - **Build exe:** `pip install -r requirements-build.txt; python build.py` →
   `dist\Typhoon.exe` (one-file, windowed). `build.py` generates `assets\typhoon.ico`.
 
@@ -36,7 +37,20 @@ wrong-keyboard-layout text (Hebrew ⇄ English). Pure Python.
   LaunchAgent on macOS. Path is rewritten on each enable.
 - `typhoon/monitor.py` — shared-monitor switch: `display_off()` (Windows
   `SC_MONITORPOWER`, macOS `pmset displaysleepnow`) plus pure key-release
-  helpers. Both app modules bind `monitor_hotkey` to it.
+  helpers. Both app modules bind `monitor_hotkey` to it. On macOS a set
+  `monitor_display` instead toggles just that display via `mac_display.py`
+  (private `CGSConfigureDisplayEnabled`, main thread). The off state outlives
+  the process, so `display_off.json` records it and quit/startup turn it back on;
+  `monitor_return_after` re-enables it on a timer.
+- `typhoon/logi.py` — Logitech Easy-Switch over HID++ 2.0 (`hidapi`, Bluetooth
+  only, device index 0xFF, feature 0x1814). Message build/parse is pure and
+  tested with a fake device. Both monitor switches call `switch_all(logi_switch_to)`.
+  macOS needs Input Monitoring to open the keyboard (the mouse opens without it).
+  hidapi seizes devices on macOS by default; `logi._hid()` switches it to shared.
+- `typhoon/karabiner.py` — Karabiner-Elements seizes remapped keyboards
+  (`kIOReturnExclusiveAccess`). `released()` marks them `ignore` in the selected
+  profile around the switch and writes the original bytes back; a marker file
+  lets the next start `recover()` after a crash. Tests never touch the real config.
 - `typhoon/icon.py` — `make_image()`, the tray/app icon (shared with `build.py`).
 - Windows: `typhoon/app.py` (the only module touching `keyboard`/`pystray` there)
   and `typhoon/winlang.py` (`WM_INPUTLANGCHANGEREQUEST`).

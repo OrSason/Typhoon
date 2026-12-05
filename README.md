@@ -201,6 +201,61 @@ limits:
 Change the combo with `"monitor_hotkey"` in `config.json`; set it to `""` to
 turn the hotkey off (the menu item stays).
 
+### macOS with more than one display
+
+By default the switch sleeps **every** display on the Mac. To hand over only
+the shared monitor, set its name (as shown in System Settings > Displays) in
+`config.json`:
+
+```json
+"monitor_display": "Redmi 30 HFCW"
+```
+
+Then ⌃⌥M turns off only that display's signal; the other screens stay on, and
+mouse or keyboard input does not undo it. After `"monitor_return_after"`
+seconds (default `10`) the Mac turns the display back on by itself. The
+monitor stays on the other computer, which still has a picture, so the switch
+hotkey on the other computer alone brings it back to the Mac. Set it to `0` to
+keep the display off until you press ⌃⌥M again (menu: **Take monitor back**).
+
+macOS keeps a display turned off even after Typhoon exits, so Typhoon turns it
+back on when you quit it and again the next time it starts.
+
+### Windows: coming back is ready for the next switch
+
+On Windows the switch still turns off every monitor on that PC. After
+`"monitor_return_after"` seconds (default `10`) Typhoon wakes the Windows
+display again while the monitor shows the other computer, so the next switch
+from the Mac finds a picture here. Results go to `typhoon.log` next to
+`config.json` (`%APPDATA%\Typhoon` for the built exe).
+
+### Move a Logitech keyboard and mouse too
+
+Logitech Easy-Switch devices connected over Bluetooth (MX Keys, MX Master
+and similar) can follow the monitor. Set the **other** computer's Easy-Switch
+channel in each computer's `config.json`:
+
+```json
+"logi_switch_to": 3
+```
+
+e.g. `3` on the Mac (Windows is channel 3) and `1` on Windows (the Mac is
+channel 1). The monitor switch then also sends the keyboard and mouse to that
+channel, the same as pressing their Easy-Switch buttons. On macOS, allow
+Typhoon under System Settings > Privacy & Security > **Input Monitoring**;
+without it the mouse switches but the keyboard cannot be reached. Devices on
+a Logi Bolt or Unifying receiver are not handled.
+
+**Karabiner-Elements** takes exclusive hold of every keyboard it remaps, which
+blocks the switch command. Typhoon marks the Logitech keyboard as ignored in
+`~/.config/karabiner/karabiner.json` for the second it needs, sends the
+switch, then writes the file back exactly as it was. If Typhoon dies in
+between, it puts the file back the next time it starts.
+
+To move only the keyboard and mouse and leave the monitor where it is, press
+**Ctrl+Alt+N** (⌃⌥N on macOS), or use **Switch keyboard and mouse only** in the
+tray menu. Change the combo with `"logi_hotkey"`; `""` turns it off.
+
 ## Tests
 
 The layout conversion is pure logic and has no hardware dependency:

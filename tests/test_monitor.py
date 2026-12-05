@@ -74,6 +74,11 @@ def test_display_off_dispatches_by_platform():
     assert calls == ["win", "mac"]
 
 
+def test_logi_hotkey_default():
+    assert config.DEFAULTS["logi_hotkey"] == "ctrl+alt+n"
+    assert monitor.hotkey_keys(config.DEFAULTS["logi_hotkey"]) == ["ctrl", "alt", "n"]
+
+
 if __name__ == "__main__":
     import traceback
 
@@ -88,3 +93,61 @@ if __name__ == "__main__":
                 print(f"FAIL {name}")
                 traceback.print_exc()
     sys.exit(1 if failures else 0)
+
+
+DISPLAYS = [(4, "Redmi 30 HFCW"), (1, "Built-in Retina Display"), (3, "S22F350")]
+
+
+def test_match_display_exact_name_case_insensitive():
+    assert monitor.match_display("redmi 30 hfcw", DISPLAYS) == 4
+
+
+def test_match_display_unique_partial_name():
+    assert monitor.match_display("Redmi", DISPLAYS) == 4
+    assert monitor.match_display("s22", DISPLAYS) == 3
+
+
+def test_match_display_ambiguous_or_missing_or_empty():
+    assert monitor.match_display("e", DISPLAYS) is None
+    assert monitor.match_display("Dell", DISPLAYS) is None
+    assert monitor.match_display("  ", DISPLAYS) is None
+
+
+def test_match_display_prefers_exact_over_partial():
+    assert monitor.match_display("LG", [(1, "LG UltraFine"), (2, "LG")]) == 2
+
+
+def test_monitor_display_default_is_off():
+    assert config.DEFAULTS["monitor_display"] == ""
+
+
+def test_handed_off_round_trip(tmp_path):
+    path = tmp_path / "display_off.json"
+    assert monitor.load_handed_off(path) is None
+    monitor.save_handed_off(path, 4)
+    assert monitor.load_handed_off(path) == 4
+    monitor.save_handed_off(path, None)
+    assert not path.exists()
+    monitor.save_handed_off(path, None)
+
+
+def test_load_handed_off_ignores_bad_files(tmp_path):
+    path = tmp_path / "display_off.json"
+    for text in ("not json", "[]", '{"display_id": "4"}', '{"display_id": true}'):
+        path.write_text(text)
+        assert monitor.load_handed_off(path) is None
+
+
+def test_monitor_return_after_default():
+    assert config.DEFAULTS["monitor_return_after"] == 10
+
+
+def test_display_on_dispatches_by_platform():
+    saved = monitor._windows_display_on
+    monitor._windows_display_on = lambda: True
+    try:
+        assert monitor.display_on("win32") is True
+        assert monitor.display_on("darwin") is False
+        assert monitor.display_on("linux") is False
+    finally:
+        monitor._windows_display_on = saved
