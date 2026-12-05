@@ -54,6 +54,7 @@ class TyphoonMacApp:
         self.icon: pystray.Icon | None = None
         self._hk_mods, self._hk_key = self._parse_cfg_hotkey()
         self._mon_mods, self._mon_key = self._parse_monitor_hotkey()
+        self._per_mods, self._per_key = self._parse_monitor_hotkey("logi_hotkey")
         self._switching_monitor = threading.Lock()
         self._handed_off: int | None = None
         self._last_toggle = 0.0
@@ -70,18 +71,18 @@ class TyphoonMacApp:
             self.cfg["hotkey"] = config.DEFAULTS["hotkey"]
             return parse_hotkey(self.cfg["hotkey"])
 
-    def _parse_monitor_hotkey(self) -> tuple[frozenset[str], str | None]:
-        """Monitor-switch hotkey; ``(frozenset(), None)`` means it is off."""
-        hotkey = (self.cfg.get("monitor_hotkey") or "").strip()
+    def _parse_monitor_hotkey(self, setting: str = "monitor_hotkey") -> tuple[frozenset[str], str | None]:
+        """A switch hotkey from *setting*; ``(frozenset(), None)`` means it is off."""
+        hotkey = (self.cfg.get(setting) or "").strip()
         if not hotkey:
             return frozenset(), None
         try:
             mods, key = parse_hotkey(hotkey)
         except ValueError:
-            log.warning("invalid monitor_hotkey %r, switch hotkey disabled", hotkey)
+            log.warning("invalid %s %r, switch hotkey disabled", setting, hotkey)
             return frozenset(), None
         if key is None or not mods:
-            log.warning("monitor_hotkey %r needs modifiers and a key; disabled", hotkey)
+            log.warning("%s %r needs modifiers and a key; disabled", setting, hotkey)
             return frozenset(), None
         return mods, key
 
@@ -108,6 +109,9 @@ class TyphoonMacApp:
             return True
         if self._mon_key is not None and name == self._mon_key and mods == self._mon_mods:
             self._switch_monitor()
+            return True
+        if self._per_key is not None and name == self._per_key and mods == self._per_mods:
+            self._switch_peripherals()
             return True
         self._reset_if_app_changed()
         if mods & _TEXT_BLOCKING_MODS:
@@ -215,7 +219,7 @@ class TyphoonMacApp:
             log.exception("monitor switch failed")
         self._update_menu()
 
-    def _switch_peripherals(self) -> None:
+    def _switch_peripherals(self, *_args) -> None:
         threading.Thread(target=self._switch_peripherals_worker, daemon=True).start()
 
     def _switch_peripherals_worker(self) -> None:
@@ -385,6 +389,16 @@ class TyphoonMacApp:
                     else ""
                 ),
                 self._switch_monitor,
+            ),
+            pystray.MenuItem(
+                lambda _item: "Switch keyboard and mouse only"
+                + (
+                    f"  ({display_hotkey(self.cfg['logi_hotkey'])})"
+                    if self._per_key is not None
+                    else ""
+                ),
+                self._switch_peripherals,
+                visible=lambda _item: logi.valid_channel(self.cfg.get("logi_switch_to")) is not None,
             ),
             pystray.Menu.SEPARATOR,
             pystray.MenuItem("Quit Typhoon", self._quit),

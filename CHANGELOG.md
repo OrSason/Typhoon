@@ -21,6 +21,9 @@ See [docs/VERSIONING.md](docs/VERSIONING.md) for how versions are decided.
 - `logi_switch_to` config key: the monitor switch also moves Bluetooth
   Logitech Easy-Switch keyboards and mice to that channel (HID++ 2.0 feature
   0x1814, `typhoon/logi.py`), on both macOS and Windows. Adds `hidapi`.
+- `logi_hotkey` config key (default `ctrl+alt+n`, ⌃⌥N on macOS): moves only
+  the keyboards and mice to `logi_switch_to`, leaving the monitor where it is.
+  Also in the tray menu as **Switch keyboard and mouse only**.
 - Windows: `monitor_return_after` wakes the display again after the switch so
   the next switch from the other computer finds a picture; switch results and
   errors are logged to `typhoon.log` next to `config.json`.

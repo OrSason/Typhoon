@@ -252,6 +252,10 @@ blocks the switch command. Typhoon marks the Logitech keyboard as ignored in
 switch, then writes the file back exactly as it was. If Typhoon dies in
 between, it puts the file back the next time it starts.
 
+To move only the keyboard and mouse and leave the monitor where it is, press
+**Ctrl+Alt+N** (⌃⌥N on macOS), or use **Switch keyboard and mouse only** in the
+tray menu. Change the combo with `"logi_hotkey"`; `""` turns it off.
+
 ## Tests
 
 The layout conversion is pure logic and has no hardware dependency:

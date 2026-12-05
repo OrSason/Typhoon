@@ -74,6 +74,11 @@ def test_display_off_dispatches_by_platform():
     assert calls == ["win", "mac"]
 
 
+def test_logi_hotkey_default():
+    assert config.DEFAULTS["logi_hotkey"] == "ctrl+alt+n"
+    assert monitor.hotkey_keys(config.DEFAULTS["logi_hotkey"]) == ["ctrl", "alt", "n"]
+
+
 if __name__ == "__main__":
     import traceback
 

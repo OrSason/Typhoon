@@ -37,6 +37,9 @@ DEFAULTS: dict = {
     # Logitech Easy-Switch channel (1-3) of the other computer; the monitor
     # switch also moves Bluetooth keyboards and mice there. 0 turns it off.
     "logi_switch_to": 0,
+    # Hotkey that moves only the keyboards and mice to ``logi_switch_to``,
+    # leaving the monitor where it is. "" turns it off.
+    "logi_hotkey": "ctrl+alt+n",
 }
 
 
