@@ -8,6 +8,15 @@ See [docs/VERSIONING.md](docs/VERSIONING.md) for how versions are decided.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-05
+
+### Fixed
+- Logitech switch: a HID++ lookup that gets no answer is sent once more. The
+  MX Keys, right after Karabiner lets go of it, sometimes missed the first
+  request and stayed on this computer (2 of 7 switches on the Mac).
+- macOS: the keyboard-and-mouse switch runs one worker at a time. Holding
+  ⌃⌥N past key repeat started several at once, all editing `karabiner.json`.
+
 ## [0.5.0] - 2026-12-05
 
 ### Added
@@ -96,7 +105,8 @@ See [docs/VERSIONING.md](docs/VERSIONING.md) for how versions are decided.
 - "Start with Windows" run-at-login toggle (per-user `Run` registry key).
 - PyInstaller one-file build (`build.py`) producing a standalone `Typhoon.exe`.
 
-[Unreleased]: https://github.com/OrSason/Typhoon/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/OrSason/Typhoon/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/OrSason/Typhoon/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/OrSason/Typhoon/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/OrSason/Typhoon/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/OrSason/Typhoon/compare/v0.3.0...v0.4.0

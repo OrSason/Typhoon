@@ -56,6 +56,7 @@ class TyphoonMacApp:
         self._mon_mods, self._mon_key = self._parse_monitor_hotkey()
         self._per_mods, self._per_key = self._parse_monitor_hotkey("logi_hotkey")
         self._switching_monitor = threading.Lock()
+        self._switching_peripherals = threading.Lock()
         self._handed_off: int | None = None
         self._last_toggle = 0.0
         self._armed = False
@@ -227,6 +228,8 @@ class TyphoonMacApp:
         channel = logi.valid_channel(self.cfg.get("logi_switch_to"))
         if channel is None:
             return
+        if not self._switching_peripherals.acquire(blocking=False):
+            return
         try:
             wait_modifiers_released()
             time.sleep(monitor.SETTLE_SECONDS)
@@ -239,6 +242,8 @@ class TyphoonMacApp:
                 log.info("logitech %s: %s", name, result)
         except Exception:
             log.exception("logitech switch failed")
+        finally:
+            self._switching_peripherals.release()
 
     def _auto_return(self, display_id: int) -> None:
         """Turn the display back on once the monitor has settled on the other computer."""
