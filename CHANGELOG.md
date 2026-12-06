@@ -16,6 +16,8 @@ See [docs/VERSIONING.md](docs/VERSIONING.md) for how versions are decided.
   request and stayed on this computer (2 of 7 switches on the Mac).
 - macOS: the keyboard-and-mouse switch runs one worker at a time. Holding
   ⌃⌥N past key repeat started several at once, all editing `karabiner.json`.
+- macOS: the packaged app's fix-layout shortcut deleted the text and typed
+  nothing (`LookupError: unknown encoding: utf-16-le` in `Typer.write`), #8.
 
 ## [0.5.0] - 2026-12-05
 
