@@ -13,7 +13,7 @@ from typing import Callable
 
 import Quartz
 
-from .mac_keys import BACKSPACE_KEYCODE, FLAG_ALT, FLAG_CMD, FLAG_CTRL, FLAG_SHIFT
+from .mac_keys import BACKSPACE_KEYCODE, FLAG_ALT, FLAG_CMD, FLAG_CTRL, FLAG_SHIFT, utf16_units
 
 log = logging.getLogger(__name__)
 
@@ -148,7 +148,7 @@ class Typer:
 
     def write(self, text: str, delay: float) -> None:
         for ch in text:
-            units = len(ch.encode("utf-16-le")) // 2
+            units = utf16_units(ch)
             for down in (True, False):
                 ev = Quartz.CGEventCreateKeyboardEvent(self._src, 0, down)
                 Quartz.CGEventKeyboardSetUnicodeString(ev, units, ch)

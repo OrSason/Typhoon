@@ -88,3 +88,8 @@ def display_hotkey(hotkey: str) -> str:
     if key:
         label += key.title() if len(key) > 1 else key.upper()
     return label
+
+
+def utf16_units(ch: str) -> int:
+    """UTF-16 code units in *ch*, without a codec lookup (frozen builds may lack it)."""
+    return sum(2 if ord(c) > 0xFFFF else 1 for c in ch)

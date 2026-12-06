@@ -65,3 +65,8 @@ def test_app_bundle_detection():
     exe = "/Users/x/Applications/Typhoon.app/Contents/MacOS/Typhoon"
     assert str(autostart.mac_app_bundle(exe)) == "/Users/x/Applications/Typhoon.app"
     assert autostart.mac_app_bundle("/usr/bin/python3") is None
+
+
+def test_utf16_units_matches_codec():
+    for ch in ("a", "ש", "é", "😀", "ab😀"):
+        assert mac_keys.utf16_units(ch) == len(ch.encode("utf-16-le")) // 2
