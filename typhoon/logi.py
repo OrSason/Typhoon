@@ -51,16 +51,22 @@ def valid_channel(channel) -> int | None:
     return value if 1 <= value <= 3 else None
 
 
-def _call(dev, feature_index: int, function: int, params: bytes = b"", timeout: float = 1.5):
+CALL_TIMEOUT = 1.5
+CALL_ATTEMPTS = 2
+
+
+def _call(dev, feature_index: int, function: int, params: bytes = b""):
+    """A read-only HID++ request, sent again if a Bluetooth device misses it."""
     request = build_request(feature_index, function, params)
-    dev.write(request)
-    deadline = time.monotonic() + timeout
-    while time.monotonic() < deadline:
-        data = dev.read(64, 200)
-        if data:
-            answer = parse_response(request, bytes(data))
-            if answer is not None:
-                return answer
+    for _ in range(CALL_ATTEMPTS):
+        dev.write(request)
+        deadline = time.monotonic() + CALL_TIMEOUT
+        while time.monotonic() < deadline:
+            data = dev.read(64, 200)
+            if data:
+                answer = parse_response(request, bytes(data))
+                if answer is not None:
+                    return answer
     return "timeout", b""
 
 

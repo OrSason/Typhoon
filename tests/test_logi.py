@@ -136,3 +136,32 @@ def test_open_retries_until_device_frees_up():
 
     assert logi._open(None, {}, opener, 5.0, sleep=lambda _s: None) is dev
     assert calls["n"] == 3
+
+
+class DropsFirstDevice(FakeDevice):
+    """A Bluetooth device that misses the first *drops* requests."""
+
+    def __init__(self, drops, **kw):
+        super().__init__(**kw)
+        self.drops = drops
+
+    def write(self, data):
+        if self.drops:
+            self.drops -= 1
+            self.writes.append(bytes(data))
+            return
+        super().write(data)
+
+
+def test_missed_request_is_sent_again(monkeypatch):
+    monkeypatch.setattr(logi, "CALL_TIMEOUT", 0.01)
+    dev = DropsFirstDevice(1, current=1)
+    assert logi.switch_device(dev, 3) == "channel 1 -> 3"
+    assert dev.current == 3
+
+
+def test_device_that_never_answers_times_out(monkeypatch):
+    monkeypatch.setattr(logi, "CALL_TIMEOUT", 0.01)
+    dev = DropsFirstDevice(99, current=1)
+    assert logi.switch_device(dev, 3) == "no change-host feature (timeout)"
+    assert len(dev.writes) == logi.CALL_ATTEMPTS
