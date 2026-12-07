@@ -130,32 +130,64 @@ def _open(hid_module, info, opener, open_timeout: float, sleep=time.sleep):
             sleep(0.1)
 
 
+DEVICE_ATTEMPTS = 3
+REOPEN_PAUSE = 0.3
+_LOOKUP_TIMEOUTS = frozenset({"no change-host feature (timeout)", "host info timeout"})
+
+
+def _is_hidpp(info) -> bool:
+    return info.get("usage_page") == HIDPP_USAGE_PAGE and info.get("usage") == HIDPP_LONG_USAGE
+
+
+def _refind(hid_module, info):
+    """The same HID++ collection from a fresh enumeration (its path can change), else *info*."""
+    key = (info.get("product_id"), info.get("product_string"))
+    for fresh in hid_module.enumerate(LOGITECH_VID):
+        if _is_hidpp(fresh) and (fresh.get("product_id"), fresh.get("product_string")) == key:
+            return fresh
+    return info
+
+
+def _switch_one(hid_module, info, channel, opener, open_timeout) -> str:
+    dev = None
+    try:
+        dev = _open(hid_module, info, opener, open_timeout)
+        return switch_device(dev, channel)
+    except Exception as exc:
+        return f"failed: {exc}"
+    finally:
+        if dev is not None:
+            try:
+                dev.close()
+            except Exception:
+                pass
+
+
 def switch_all(
     channel: int,
     hid_module=None,
     opener: Callable | None = None,
     open_timeout: float = 0.0,
+    sleep=time.sleep,
 ) -> dict[str, str]:
     """Send every Bluetooth HID++ Logitech device to *channel*. ``{product: result}``.
 
     *open_timeout* keeps retrying a device that will not open yet (Karabiner letting go).
+    A device whose read-only lookups time out is closed, found again and reopened, up to
+    ``DEVICE_ATTEMPTS`` times; the channel change itself is only ever sent once.
     """
     hid_module = hid_module or _hid()
     results: dict[str, str] = {}
     for info in hid_module.enumerate(LOGITECH_VID):
-        if info.get("usage_page") != HIDPP_USAGE_PAGE or info.get("usage") != HIDPP_LONG_USAGE:
+        if not _is_hidpp(info):
             continue
         name = info.get("product_string") or hex(info.get("product_id", 0))
-        dev = None
-        try:
-            dev = _open(hid_module, info, opener, open_timeout)
-            results[name] = switch_device(dev, channel)
-        except Exception as exc:
-            results[name] = f"failed: {exc}"
-        finally:
-            if dev is not None:
-                try:
-                    dev.close()
-                except Exception:
-                    pass
+        for attempt in range(1, DEVICE_ATTEMPTS + 1):
+            if attempt > 1:
+                sleep(REOPEN_PAUSE)
+                info = _refind(hid_module, info)
+            result = _switch_one(hid_module, info, channel, opener, open_timeout)
+            if result not in _LOOKUP_TIMEOUTS:
+                break
+        results[name] = result if attempt == 1 else f"{result} (attempt {attempt})"
     return results

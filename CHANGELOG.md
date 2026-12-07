@@ -8,6 +8,16 @@ See [docs/VERSIONING.md](docs/VERSIONING.md) for how versions are decided.
 
 ## [Unreleased]
 
+## [0.5.2] - 2026-12-07
+
+### Fixed
+- Logitech switch: a device whose lookups all time out is closed, found again
+  and reopened, up to 3 times, instead of giving up after one resend on the
+  same handle. The MX Keys still stayed on this computer on 0.5.1
+  (`no change-host feature (timeout)` right after Karabiner let go). The
+  channel change is still sent only once, and the log adds `(attempt N)` when
+  a retry was needed.
+
 ## [0.5.1] - 2026-12-05
 
 ### Fixed
