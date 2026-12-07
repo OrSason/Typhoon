@@ -420,6 +420,11 @@ class TyphoonMacApp:
             log.warning("Accessibility not granted yet; waiting for it")
         if logi.valid_channel(self.cfg.get("logi_switch_to")) is not None:
             log.info("input monitoring granted: %s", input_monitoring_granted(prompt=True))
+            try:
+                logi.prepare()
+                log.info("hidapi ready on the main run loop")
+            except Exception:
+                log.exception("hidapi init failed")
         AppHelper.callAfter(self._restore_leftover_display)
         AppHelper.callAfter(self._start_tap)
         self.icon.run()
