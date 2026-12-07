@@ -165,3 +165,94 @@ def test_device_that_never_answers_times_out(monkeypatch):
     dev = DropsFirstDevice(99, current=1)
     assert logi.switch_device(dev, 3) == "no change-host feature (timeout)"
     assert len(dev.writes) == logi.CALL_ATTEMPTS
+
+
+def _change_writes(dev):
+    return [w for w in dev.writes if w[2] == CH_INDEX and w[3] >> 4 == 1]
+
+
+class CountingOpener:
+    def __init__(self, dev):
+        self.dev, self.opens = dev, 0
+
+    def __call__(self, _info):
+        self.opens += 1
+        return self.dev
+
+
+def test_device_that_misses_a_whole_open_is_reopened(monkeypatch):
+    monkeypatch.setattr(logi, "CALL_TIMEOUT", 0.01)
+    dev = DropsFirstDevice(logi.CALL_ATTEMPTS, current=1)
+    opener = CountingOpener(dev)
+    results = logi.switch_all(3, hid_module=FakeHid({"MX KEYS B": dev}), opener=opener, sleep=lambda _s: None)
+    assert results == {"MX KEYS B": "channel 1 -> 3 (attempt 2)"}
+    assert opener.opens == 2
+    assert len(_change_writes(dev)) == 1
+
+
+def test_host_info_timeout_is_also_reopened(monkeypatch):
+    monkeypatch.setattr(logi, "CALL_TIMEOUT", 0.01)
+
+    class DropsHostInfo(FakeDevice):
+        def __init__(self):
+            super().__init__(current=1)
+            self.drops = logi.CALL_ATTEMPTS
+
+        def write(self, data):
+            data = bytes(data)
+            if self.drops and data[2] == CH_INDEX and data[3] >> 4 == 0:
+                self.drops -= 1
+                self.writes.append(data)
+                return
+            super().write(data)
+
+    dev = DropsHostInfo()
+    results = logi.switch_all(3, hid_module=FakeHid({"MX KEYS B": dev}), opener=CountingOpener(dev), sleep=lambda _s: None)
+    assert results == {"MX KEYS B": "channel 1 -> 3 (attempt 2)"}
+    assert len(_change_writes(dev)) == 1
+
+
+def test_device_that_never_answers_gives_up_after_all_attempts(monkeypatch):
+    monkeypatch.setattr(logi, "CALL_TIMEOUT", 0.01)
+    dev = DropsFirstDevice(99, current=1)
+    opener = CountingOpener(dev)
+    pauses = []
+    results = logi.switch_all(3, hid_module=FakeHid({"MX KEYS B": dev}), opener=opener, sleep=pauses.append)
+    assert results == {"MX KEYS B": f"no change-host feature (timeout) (attempt {logi.DEVICE_ATTEMPTS})"}
+    assert opener.opens == logi.DEVICE_ATTEMPTS
+    assert pauses == [logi.REOPEN_PAUSE] * (logi.DEVICE_ATTEMPTS - 1)
+    assert _change_writes(dev) == []
+
+
+def test_answering_device_is_opened_once():
+    devices = {"MX KEYS B": FakeDevice(current=3), "MX Master 3S": FakeDevice()}
+    openers = {name: CountingOpener(dev) for name, dev in devices.items()}
+    results = logi.switch_all(3, hid_module=FakeHid(devices), opener=lambda i: openers[i["path"]](i))
+    assert results == {"MX KEYS B": "already on channel 3", "MX Master 3S": "channel 1 -> 3"}
+    assert [o.opens for o in openers.values()] == [1, 1]
+
+
+def test_open_failure_is_not_retried():
+    calls = {"n": 0}
+
+    def boom(_info):
+        calls["n"] += 1
+        raise OSError("open failed")
+
+    results = logi.switch_all(3, hid_module=FakeHid({"MX KEYS B": None}), opener=boom, sleep=lambda _s: None)
+    assert results == {"MX KEYS B": "failed: open failed"}
+    assert calls["n"] == 1
+
+
+def test_refind_picks_up_a_new_path():
+    class Moves:
+        def enumerate(self, _vid):
+            return [
+                {"usage_page": 1, "usage": 6, "product_id": 0xB380, "product_string": "MX KEYS B", "path": b"kbd"},
+                {"usage_page": 0xFF43, "usage": 0x0202, "product_id": 0xB380, "product_string": "MX KEYS B", "path": b"new"},
+            ]
+
+    old = {"usage_page": 0xFF43, "usage": 0x0202, "product_id": 0xB380, "product_string": "MX KEYS B", "path": b"old"}
+    assert logi._refind(Moves(), old)["path"] == b"new"
+    gone = dict(old, product_id=0xB034, product_string="MX Master 3S")
+    assert logi._refind(Moves(), gone) is gone
