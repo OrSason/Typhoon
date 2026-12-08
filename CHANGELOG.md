@@ -8,6 +8,17 @@ See [docs/VERSIONING.md](docs/VERSIONING.md) for how versions are decided.
 
 ## [Unreleased]
 
+## [0.5.3] - 2026-12-07
+
+### Fixed
+- macOS: Typhoon crashed (`SIGTRAP` in `CFRunLoopAddSource`) on the second
+  keyboard/mouse switch after a launch, and again on quit (`hid_exit`).
+  hidapi was initialised on the first switch's worker thread and bound to that
+  thread's run loop, which was freed when the thread ended; the next
+  `enumerate()` after the Logitech devices reconnected scheduled them on it.
+  hidapi is now initialised once on the main thread at startup
+  (`logi.prepare()`), and a worker that would initialise it raises instead.
+
 ## [0.5.2] - 2026-12-07
 
 ### Fixed

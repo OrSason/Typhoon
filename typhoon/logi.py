@@ -10,6 +10,7 @@ from __future__ import annotations
 import ctypes
 import logging
 import sys
+import threading
 import time
 from typing import Callable
 
@@ -91,9 +92,19 @@ def switch_device(dev, channel: int) -> str:
 _shared_ready = False
 
 
+def prepare():
+    """Initialise hidapi on the main thread (macOS binds it to the caller's run loop)."""
+    if threading.current_thread() is not threading.main_thread():
+        raise RuntimeError("logi.prepare() must run on the main thread")
+    return _hid()
+
+
 def _hid():
     """The ``hid`` module, set on macOS to open devices shared instead of seizing them."""
     global _shared_ready
+    if sys.platform == "darwin" and not _shared_ready:
+        if threading.current_thread() is not threading.main_thread():
+            raise RuntimeError("hidapi not initialised: call logi.prepare() on the main thread first")
     import hid
 
     if sys.platform == "darwin" and not _shared_ready:
