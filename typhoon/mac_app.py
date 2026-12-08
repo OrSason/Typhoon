@@ -257,6 +257,9 @@ class TyphoonMacApp:
             return True
         ok = mac_display.set_enabled(display_id, True)
         log.info("monitor switch: display %d back on (%s) -> %s", display_id, reason, ok)
+        if not ok and display_id in (d for d, _name in mac_display.active_displays()):
+            log.info("monitor switch: display %d is already on, clearing the handed-off state", display_id)
+            ok = True
         if ok:
             self._handed_off = None
             monitor.save_handed_off(_HANDED_OFF_PATH, None)

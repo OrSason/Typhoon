@@ -8,6 +8,16 @@ See [docs/VERSIONING.md](docs/VERSIONING.md) for how versions are decided.
 
 ## [Unreleased]
 
+## [0.5.4] - 2026-12-08
+
+### Fixed
+- macOS: the monitor hotkey stopped switching for good after Typhoon quit or
+  crashed while the display was handed off and the display then came back on
+  by itself. `display_off.json` still named it, re-enabling an already-on
+  display fails, so every press (and every startup) only retried
+  "back on -> False". A display that is already showing a picture now counts
+  as on, and the handed-off state is cleared.
+
 ## [0.5.3] - 2026-12-07
 
 ### Fixed
