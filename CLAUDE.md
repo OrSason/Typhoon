@@ -53,6 +53,9 @@ wrong-keyboard-layout text (Hebrew ⇄ English). Pure Python.
   `hid.enumerate`). Windows shows it with `typhoon/popup_win.py`, a Win32
   `WS_EX_NOACTIVATE` popup: tray balloons never appeared there, and a Tk window
   stole focus. Never show anything that can take focus while the user types.
+  The card is drawn once in `typhoon/popup_art.py` (pure Pillow, shared);
+  macOS shows it in a non-activating `NSPanel` (`typhoon/mac_popup.py`, main
+  thread only). `tests/test_mac_popup.py` checks that contract with fake AppKit.
 - `typhoon/karabiner.py` — Karabiner-Elements seizes remapped keyboards
   (`kIOReturnExclusiveAccess`). `released()` marks them `ignore` in the selected
   profile around the switch and writes the original bytes back; a marker file

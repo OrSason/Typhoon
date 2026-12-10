@@ -8,6 +8,19 @@ See [docs/VERSIONING.md](docs/VERSIONING.md) for how versions are decided.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-10
+
+### Changed
+- macOS: the "This computer has the controls" notice is now the same styled
+  card as on Windows, at the top centre under the menu bar, instead of a
+  system notification. It is a borderless non-activating `NSPanel`
+  (`typhoon/mac_popup.py`) that ignores the mouse, shows on every Space and
+  fades in and out; it falls back to the old notification if it fails.
+- The card drawing moved to `typhoon/popup_art.py`, shared by both platforms
+  and drawn at the screen's backing scale on Retina. The Windows card is
+  pixel-identical to 0.6.0. Without the Segoe icon font (macOS) the keyboard
+  icon is drawn.
+
 ## [0.6.0] - 2026-12-10
 
 ### Added
