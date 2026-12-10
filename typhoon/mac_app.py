@@ -334,6 +334,19 @@ class TyphoonMacApp:
         except Exception:
             log.debug("notify failed", exc_info=True)
 
+    def _start_controls_watch(self) -> None:
+        """Announce the Logitech keyboard/mouse arriving here. Needs ``logi.prepare()`` first."""
+        if not self.cfg.get("controls_notice", True):
+            return
+        threading.Thread(
+            target=logi.watch_arrivals, args=(self._controls_arrived,), daemon=True
+        ).start()
+
+    def _controls_arrived(self) -> None:
+        # macOS banners hide themselves after a few seconds.
+        log.info("controls arrived: %s", logi.CONTROLS_MESSAGE)
+        AppHelper.callAfter(self._notify, logi.CONTROLS_MESSAGE)
+
     def _update_menu(self) -> None:
         if self.icon is not None:
             self.icon.update_menu()
@@ -426,6 +439,7 @@ class TyphoonMacApp:
             try:
                 logi.prepare()
                 log.info("hidapi ready on the main run loop")
+                self._start_controls_watch()
             except Exception:
                 log.exception("hidapi init failed")
         AppHelper.callAfter(self._restore_leftover_display)

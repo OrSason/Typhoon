@@ -40,6 +40,9 @@ DEFAULTS: dict = {
     # Hotkey that moves only the keyboards and mice to ``logi_switch_to``,
     # leaving the monitor where it is. "" turns it off.
     "logi_hotkey": "ctrl+alt+n",
+    # Pop up "This computer has the controls" for a few seconds when the
+    # Logitech keyboard/mouse arrive here (needs ``logi_switch_to``).
+    "controls_notice": True,
 }
 
 

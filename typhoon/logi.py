@@ -202,3 +202,85 @@ def switch_all(
                 break
         results[name] = result if attempt == 1 else f"{result} (attempt {attempt})"
     return results
+
+
+# ----- "this computer has the controls" ---------------------------------------
+
+CONTROLS_MESSAGE = "This computer has the controls"
+CONTROLS_SUBTITLE = "Keyboard and mouse are connected here"
+NOTICE_SECONDS = 4.0
+
+def hidpp_names(hid_module=None) -> frozenset[str]:
+    """Names of the Logitech HID++ devices this computer lists right now.
+
+    Measured on Windows (2026-12-10): a Bluetooth MX Keys that moves to another
+    host drops out of ``hid.enumerate`` within a second and is listed again
+    when it comes back, so being listed means it is connected here.
+    """
+    hid_module = hid_module or _hid()
+    return frozenset(
+        info.get("product_string") or hex(info.get("product_id", 0))
+        for info in hid_module.enumerate(LOGITECH_VID)
+        if _is_hidpp(info)
+    )
+
+
+class ArrivalWatch:
+    """Pure: tells when a device that was away has come back to this computer.
+
+    ``update(present, now)`` returns True once per arrival. A device must have
+    been gone at least ``min_absent`` seconds first, so the flicker while one
+    disconnects does not count, and arrivals within ``cooldown`` seconds of the
+    last one (the mouse following the keyboard) are folded into it. The first
+    reading only sets the baseline: starting up is not an arrival.
+    """
+
+    def __init__(self, min_absent: float = 3.0, cooldown: float = 10.0) -> None:
+        self.min_absent = min_absent
+        self.cooldown = cooldown
+        self.present: frozenset[str] | None = None
+        self.gone_since: dict[str, float] = {}
+        self.last_fire = float("-inf")
+
+    def update(self, present: frozenset[str], now: float) -> bool:
+        if self.present is None:
+            self.present = present
+            return False
+        for name in self.present - present:
+            self.gone_since[name] = now
+        arrived = [
+            name for name in present - self.present
+            if now - self.gone_since.pop(name, now) >= self.min_absent
+        ]
+        # A device that left and came back too fast is not away any more.
+        for name in present:
+            self.gone_since.pop(name, None)
+        self.present = present
+        if arrived and now - self.last_fire >= self.cooldown:
+            self.last_fire = now
+            return True
+        return False
+
+
+def watch_arrivals(
+    on_arrival: Callable[[], None],
+    should_stop: Callable[[], bool] = lambda: False,
+    interval: float = 1.0,
+    hid_module=None,
+    clock=time.monotonic,
+    sleep=time.sleep,
+    watch: ArrivalWatch | None = None,
+) -> None:
+    """Poll the device list and call *on_arrival* when the controls come here.
+
+    Runs until *should_stop()*; meant for a daemon thread. On macOS call
+    ``prepare()`` on the main thread first.
+    """
+    watch = watch or ArrivalWatch()
+    while not should_stop():
+        try:
+            if watch.update(hidpp_names(hid_module), clock()):
+                on_arrival()
+        except Exception:
+            log.debug("arrival watch poll failed", exc_info=True)
+        sleep(interval)
