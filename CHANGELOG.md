@@ -8,6 +8,17 @@ See [docs/VERSIONING.md](docs/VERSIONING.md) for how versions are decided.
 
 ## [Unreleased]
 
+## [0.5.5] - 2026-12-10
+
+### Fixed
+- Windows: the fix hotkey retyped garbled text (lost words, wrong or missing
+  characters) whenever the monitor or keyboard/mouse switch hotkey was bound.
+  Those hotkeys used `keyboard.add_hotkey(..., suppress=True)`, which makes the
+  library hold back every Ctrl and Alt press system-wide and re-send it later;
+  the late presses landed inside the replacement typing. Hotkeys that end in a
+  real key now swallow only that key while their modifiers are held
+  (`typhoon/chord.py`), and Ctrl/Alt always pass straight through.
+
 ## [0.5.4] - 2026-12-08
 
 ### Fixed

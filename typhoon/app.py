@@ -10,12 +10,13 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from typing import Callable
 
 import keyboard
 import pystray
 from PIL import Image
 
-from . import __version__, autostart, config, icon, layout, logi, monitor, winlang
+from . import __version__, autostart, chord, config, icon, layout, logi, monitor, winlang
 from .tracker import TypedBuffer
 
 log = logging.getLogger("typhoon")
@@ -198,32 +199,25 @@ class TyphoonApp:
 
     def _register_logi_hotkey(self) -> None:
         """Bind ``cfg['logi_hotkey']``; an empty or invalid value binds nothing."""
+        self._unbind(self._logi_handle)
         self._logi_handle = None
         hotkey = (self.cfg.get("logi_hotkey") or "").strip()
         if not hotkey or logi.valid_channel(self.cfg.get("logi_switch_to")) is None:
             return
         try:
-            self._logi_handle = keyboard.add_hotkey(
-                hotkey, self._switch_peripherals, suppress=self._should_suppress(hotkey)
-            )
+            self._logi_handle = self._bind(hotkey, self._switch_peripherals)
         except ValueError:
             self._logi_handle = None
 
     def _register_monitor_hotkey(self) -> None:
         """Bind ``cfg['monitor_hotkey']``; an empty or invalid value binds nothing."""
-        if self._monitor_handle is not None:
-            try:
-                keyboard.remove_hotkey(self._monitor_handle)
-            except (KeyError, ValueError):
-                pass
-            self._monitor_handle = None
+        self._unbind(self._monitor_handle)
+        self._monitor_handle = None
         hotkey = (self.cfg.get("monitor_hotkey") or "").strip()
         if not hotkey:
             return
         try:
-            self._monitor_handle = keyboard.add_hotkey(
-                hotkey, self._switch_monitor, suppress=self._should_suppress(hotkey)
-            )
+            self._monitor_handle = self._bind(hotkey, self._switch_monitor)
         except ValueError:
             # Unknown key name in config.json: leave the tray item as the way in.
             self._monitor_handle = None
@@ -293,35 +287,47 @@ class TyphoonApp:
 
     # ----- hotkey (re)binding ------------------------------------------------
 
-    # Names that are *only* modifiers — a hotkey made of just these has no
-    # printable key, so we must NOT suppress it (that would swallow Ctrl/Alt/Win
-    # system-wide). Hotkeys with a real key (e.g. +Space) are suppressed so the
-    # key isn't inserted into the focused app.
-    _MOD_NAMES = frozenset(
-        {
-            "ctrl", "control", "alt", "alt gr", "altgr", "shift",
-            "win", "windows", "cmd", "command",
-            "left ctrl", "right ctrl", "left alt", "right alt",
-            "left shift", "right shift", "left windows", "right windows",
-        }
-    )
+    # Never ``add_hotkey(..., suppress=True)``: it makes the keyboard library
+    # hold back and re-send every Ctrl/Alt press system-wide, and those late
+    # presses garbled the fixer's retyped text. See ``typhoon/chord.py``.
 
-    def _should_suppress(self, hotkey: str) -> bool:
-        keys = [k.strip().lower() for k in hotkey.split("+") if k.strip()]
-        return any(k not in self._MOD_NAMES for k in keys)
+    @staticmethod
+    def _bind(hotkey: str, callback) -> Callable[[], None]:
+        """Bind ``hotkey`` and return a function that unbinds it.
+
+        A hotkey that ends in a real key (``ctrl+alt+m``) swallows only that
+        key, and only while its modifiers are held. A modifiers-only hotkey
+        (``ctrl+alt+windows``) suppresses nothing. Raises ``ValueError`` for
+        an unknown key name.
+        """
+        parsed = chord.split_chord(hotkey)
+        if parsed is None:
+            return keyboard.add_hotkey(hotkey, callback, suppress=False)
+        mods, key = parsed
+
+        def fire() -> None:
+            # Runs inside the OS keyboard hook: hand off so it never blocks it.
+            threading.Thread(target=callback, daemon=True).start()
+
+        gate = chord.ChordGate(mods, TyphoonApp._is_pressed, fire)
+        return keyboard.hook_key(
+            key, lambda e: gate(e.event_type == keyboard.KEY_DOWN), suppress=True
+        )
+
+    @staticmethod
+    def _unbind(handle) -> None:
+        if handle is None:
+            return
+        try:
+            handle()
+        except (KeyError, ValueError):
+            pass
 
     def _register_hotkey(self) -> None:
         """(Re)bind the global hotkey from ``self.cfg['hotkey']``."""
-        if self._hotkey_handle is not None:
-            try:
-                keyboard.remove_hotkey(self._hotkey_handle)
-            except (KeyError, ValueError):
-                pass
-            self._hotkey_handle = None
-        hotkey = self.cfg["hotkey"]
-        self._hotkey_handle = keyboard.add_hotkey(
-            hotkey, self._replace_last_segment, suppress=self._should_suppress(hotkey)
-        )
+        self._unbind(self._hotkey_handle)
+        self._hotkey_handle = None
+        self._hotkey_handle = self._bind(self.cfg["hotkey"], self._replace_last_segment)
 
     def _change_hotkey(self, *_args) -> None:
         # read_hotkey() blocks, so capture on a worker thread.
