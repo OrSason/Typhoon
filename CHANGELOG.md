@@ -8,6 +8,19 @@ See [docs/VERSIONING.md](docs/VERSIONING.md) for how versions are decided.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-10
+
+### Added
+- "This computer has the controls": when the Logitech keyboard or mouse arrive
+  on this computer (by a Typhoon switch from either side, or the Easy-Switch
+  button), a small popup says so for a few seconds. Arrival is a HID++ device
+  that is listed again after being gone at least 3 s (`logi.ArrivalWatch`,
+  polled once a second); a mouse arriving with the keyboard is one notice.
+  Needs `logi_switch_to`; turn it off with `"controls_notice": false`.
+- Windows draws its own non-activating popup at the top centre of the screen (`typhoon/popup_win.py`):
+  the tray balloon was logged but never appeared on Windows 11, and a Tk window
+  took keyboard focus. macOS uses a normal notification (not yet tried on a Mac).
+
 ## [0.5.5] - 2026-12-10
 
 ### Fixed

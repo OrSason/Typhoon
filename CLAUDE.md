@@ -47,6 +47,12 @@ wrong-keyboard-layout text (Hebrew ⇄ English). Pure Python.
   tested with a fake device. Both monitor switches call `switch_all(logi_switch_to)`.
   macOS needs Input Monitoring to open the keyboard (the mouse opens without it).
   hidapi seizes devices on macOS by default; `logi._hid()` switches it to shared.
+- Controls notice: `logi.ArrivalWatch` / `watch_arrivals()` poll the HID++ device
+  list once a second; a device back after >= 3 s away means the keyboard/mouse
+  arrived here (measured on Windows: a device on the other host drops out of
+  `hid.enumerate`). Windows shows it with `typhoon/popup_win.py`, a Win32
+  `WS_EX_NOACTIVATE` popup: tray balloons never appeared there, and a Tk window
+  stole focus. Never show anything that can take focus while the user types.
 - `typhoon/karabiner.py` — Karabiner-Elements seizes remapped keyboards
   (`kIOReturnExclusiveAccess`). `released()` marks them `ignore` in the selected
   profile around the switch and writes the original bytes back; a marker file

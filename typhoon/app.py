@@ -16,7 +16,7 @@ import keyboard
 import pystray
 from PIL import Image
 
-from . import __version__, autostart, chord, config, icon, layout, logi, monitor, winlang
+from . import __version__, autostart, chord, config, icon, layout, logi, monitor, popup_win, winlang
 from .tracker import TypedBuffer
 
 log = logging.getLogger("typhoon")
@@ -222,6 +222,21 @@ class TyphoonApp:
             # Unknown key name in config.json: leave the tray item as the way in.
             self._monitor_handle = None
 
+    def _start_controls_watch(self) -> None:
+        """Announce the Logitech keyboard/mouse arriving here (see ``logi.ArrivalWatch``)."""
+        if not self.cfg.get("controls_notice", True):
+            return
+        if logi.valid_channel(self.cfg.get("logi_switch_to")) is None:
+            return
+        threading.Thread(
+            target=logi.watch_arrivals, args=(self._controls_arrived,), daemon=True
+        ).start()
+
+    def _controls_arrived(self) -> None:
+        # Our own popup: tray balloons were logged but never seen on Windows 11.
+        log.info("controls arrived: %s", logi.CONTROLS_MESSAGE)
+        popup_win.show(logi.CONTROLS_MESSAGE, logi.NOTICE_SECONDS, logi.CONTROLS_SUBTITLE)
+
     # ----- tray icon ---------------------------------------------------------
 
     def _make_image(self) -> Image.Image:
@@ -356,6 +371,7 @@ class TyphoonApp:
         self._register_hotkey()
         self._register_monitor_hotkey()
         self._register_logi_hotkey()
+        self._start_controls_watch()
         self.icon = pystray.Icon(
             "typhoon",
             self._make_image(),

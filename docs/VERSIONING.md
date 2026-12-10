@@ -8,7 +8,7 @@ The version lives in **one** place:
 
 ```python
 # typhoon/__init__.py
-__version__ = "0.5.5"
+__version__ = "0.6.0"
 ```
 
 Everything that shows a version reads it from there — never hard-code a version
