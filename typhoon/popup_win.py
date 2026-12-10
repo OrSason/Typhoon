@@ -9,9 +9,9 @@ keyboard arrives. A Tk window was tried first and took focus when mapped, so
 this is a plain Win32 window created ``WS_EX_NOACTIVATE`` and shown with
 ``SW_SHOWNOACTIVATE``.
 
-The card is drawn with Pillow (``render``: rounded corners, soft shadow, badge,
-title and subtitle) and shown with ``UpdateLayeredWindow`` and per-pixel alpha,
-so the corners and shadow blend into whatever is behind it. It fades in, holds
+The card is drawn by ``popup_art.render`` (shared with macOS) and shown with
+``UpdateLayeredWindow`` and per-pixel alpha, so the corners and shadow blend
+into whatever is behind it. It fades in, holds
 and fades out. Each popup runs its own message loop on its own thread.
 """
 
@@ -23,89 +23,11 @@ import threading
 import time
 from ctypes import wintypes
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont
+from PIL import Image
+
+from .popup_art import FADE_IN, FADE_OUT, alpha_at, render  # noqa: F401
 
 log = logging.getLogger("typhoon")
-
-# ----- look ------------------------------------------------------------------
-
-FONTS = "C:/Windows/Fonts/"
-CARD = (22, 26, 34, 246)
-BORDER = (255, 255, 255, 26)
-TITLE = (255, 255, 255, 255)
-SUBTITLE = (160, 170, 186, 255)
-ACCENT_TOP, ACCENT_BOTTOM = (59, 130, 246), (6, 182, 212)
-RADIUS, SHADOW, PAD = 16, 14, 18
-BADGE = 40
-KEYBOARD_GLYPH = "\ue765"  # Segoe Fluent Icons / MDL2 "KeyboardClassic"
-
-
-def _font(names: tuple[str, ...], size: int):
-    for name in names:
-        try:
-            return ImageFont.truetype(FONTS + name, size)
-        except OSError:
-            continue
-    return ImageFont.load_default(size)
-
-
-def _badge(size: int) -> Image.Image:
-    """A round badge with a top-to-bottom accent gradient and a keyboard glyph."""
-    grad = Image.new("RGBA", (size, size))
-    px = grad.load()
-    for y in range(size):
-        t = y / (size - 1)
-        c = tuple(round(a + (b - a) * t) for a, b in zip(ACCENT_TOP, ACCENT_BOTTOM))
-        for x in range(size):
-            px[x, y] = (*c, 255)
-    mask = Image.new("L", (size * 4, size * 4), 0)
-    ImageDraw.Draw(mask).ellipse((0, 0, size * 4 - 1, size * 4 - 1), fill=255)
-    grad.putalpha(mask.resize((size, size), Image.LANCZOS))
-    icon = _font(("SegoeIcons.ttf", "segmdl2.ttf"), round(size * 0.5))
-    d = ImageDraw.Draw(grad)
-    d.text((size / 2, size / 2), KEYBOARD_GLYPH, font=icon, fill=(255, 255, 255, 255), anchor="mm")
-    return grad
-
-
-def render(title: str, subtitle: str = "") -> Image.Image:
-    """The popup as a straight-alpha RGBA image, shadow margin included."""
-    f_title = _font(("seguisb.ttf", "segoeuib.ttf", "segoeui.ttf"), 17)
-    f_sub = _font(("segoeui.ttf",), 13)
-    probe = ImageDraw.Draw(Image.new("RGBA", (1, 1)))
-    tw = probe.textlength(title, font=f_title)
-    sw = probe.textlength(subtitle, font=f_sub) if subtitle else 0
-    text_w = round(max(tw, sw))
-    card_w = PAD + BADGE + 14 + text_w + PAD + 6
-    card_h = PAD + BADGE + PAD
-    W, H = card_w + 2 * SHADOW, card_h + 2 * SHADOW
-
-    img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    shadow = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    ImageDraw.Draw(shadow).rounded_rectangle(
-        (SHADOW, SHADOW + 4, SHADOW + card_w, SHADOW + card_h + 4), RADIUS, fill=(0, 0, 0, 120)
-    )
-    img = Image.alpha_composite(img, shadow.filter(ImageFilter.GaussianBlur(SHADOW / 2)))
-
-    # Card drawn at 4x and scaled down, for smooth corners.
-    s = 4
-    big = Image.new("RGBA", (card_w * s, card_h * s), (0, 0, 0, 0))
-    ImageDraw.Draw(big).rounded_rectangle(
-        (0, 0, card_w * s - 1, card_h * s - 1), RADIUS * s, fill=CARD, outline=BORDER, width=s
-    )
-    card = big.resize((card_w, card_h), Image.LANCZOS)
-    img.alpha_composite(card, (SHADOW, SHADOW))
-
-    img.alpha_composite(_badge(BADGE), (SHADOW + PAD, SHADOW + PAD))
-    d = ImageDraw.Draw(img)
-    x = SHADOW + PAD + BADGE + 14
-    mid = SHADOW + PAD + BADGE / 2
-    if subtitle:
-        d.text((x, mid - 2), title, font=f_title, fill=TITLE, anchor="ls")
-        d.text((x, mid + 4), subtitle, font=f_sub, fill=SUBTITLE, anchor="lt")
-    else:
-        d.text((x, mid), title, font=f_title, fill=TITLE, anchor="lm")
-    return img
-
 
 # ----- Win32 -----------------------------------------------------------------
 
@@ -120,7 +42,7 @@ WM_DESTROY, WM_TIMER = 0x0002, 0x0113
 ULW_ALPHA = 0x2
 SPI_GETWORKAREA = 0x0030
 CLASS_NAME = "TyphoonPopup"
-FADE_IN, FADE_OUT, TICK_MS = 0.15, 0.3, 15
+TICK_MS = 15
 TOP_MARGIN = 16
 
 LRESULT = ctypes.c_ssize_t
@@ -200,17 +122,7 @@ def _api():
     return _user32, _gdi32
 
 
-def _alpha_at(elapsed: float, seconds: float) -> int | None:
-    """Window opacity 0-255 at *elapsed*, or None when the popup is done. Pure."""
-    if elapsed < 0:
-        return 0
-    if elapsed < FADE_IN:
-        return round(255 * elapsed / FADE_IN)
-    if elapsed < seconds:
-        return 255
-    if elapsed < seconds + FADE_OUT:
-        return round(255 * (1 - (elapsed - seconds) / FADE_OUT))
-    return None
+_alpha_at = alpha_at
 
 
 def _apply(hwnd, alpha: int) -> None:

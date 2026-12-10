@@ -343,9 +343,18 @@ class TyphoonMacApp:
         ).start()
 
     def _controls_arrived(self) -> None:
-        # macOS banners hide themselves after a few seconds.
         log.info("controls arrived: %s", logi.CONTROLS_MESSAGE)
-        AppHelper.callAfter(self._notify, logi.CONTROLS_MESSAGE)
+        AppHelper.callAfter(self._show_controls_popup)
+
+    def _show_controls_popup(self) -> None:
+        """The styled top-centre popup (main thread); a plain notification if it fails."""
+        try:
+            from . import mac_popup
+
+            mac_popup.show(logi.CONTROLS_MESSAGE, logi.NOTICE_SECONDS, logi.CONTROLS_SUBTITLE)
+        except Exception:
+            log.exception("styled popup failed; falling back to a notification")
+            self._notify(logi.CONTROLS_MESSAGE)
 
     def _update_menu(self) -> None:
         if self.icon is not None:
